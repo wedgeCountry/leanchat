@@ -70,6 +70,11 @@ LEANCHAT_ALLOW_PRIVATE_LLM=1
 LEANCHAT_HOST=127.0.0.1
 LEANCHAT_PORT=8000
 
+# --- Oeffentliche Adresse der App (fuer Einladungs-/Reset-Links) ---
+# Die App laeuft hinter Caddy (TLS-Terminierung + Reverse-Proxy): Links enthalten nur die
+# oeffentliche Host-URL, nie den internen Port. Ohne Port angeben, z. B. https://trixie.example.de
+LEANCHAT_PUBLIC_BASE_URL=http://127.0.0.1
+
 # --- TLS (optional) ---
 LEANCHAT_SSL_CERTFILE=None
 LEANCHAT_SSL_KEYFILE=None

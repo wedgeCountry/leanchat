@@ -13,31 +13,53 @@ Options:
     --email, -e         E-mail address of the user (mandatory)
     --expires-days, -d  Link validity in days (default: 7)
     --db, -db           Path to user registry database (default: data/user_registry.db)
-    --base-url, -u      Base URL for generated links (default: http://127.0.0.1:8000)
+    --base-url, -u      Base URL for generated links (default: LEANCHAT_PUBLIC_BASE_URL from the
+                        environment/.env, else the value persisted in data/app_config.json, else
+                        http://127.0.0.1). The URL carries no port: TLS and the canonical hostname
+                        are terminated by the Caddy reverse proxy.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 from pathlib import Path
 
-from app.config import load_config
+from app.config import bootstrap_env, load_config
 from user_registry import UserRegistry
 
 # Defaults matching the existing scripts
 DEFAULT_EXPIRES_DAYS = 7
-DEFAULT_BASE_URL = "http://127.0.0.1:8000"
+# Host ohne Port: der Port liegt hinter dem Caddy-Reverse-Proxy und taucht in Links nie auf
+DEFAULT_BASE_URL_FALLBACK = "http://127.0.0.1"
 
+bootstrap_env()
 CONFIG = load_config()
+
 
 def get_default_db_path() -> Path:
     """Determine the default database path from environment or fallback."""
-    import os
+    # Environment variable already folded in by load_config (matches app/config.py)
+    return Path(CONFIG.registry_path).resolve()
 
-    # Check environment variable first (matches app/config.py)
-    registry_path = CONFIG.registry_path
-    return Path(registry_path).resolve()
+
+def _config_json_public_base() -> str | None:
+    """Public base URL previously persisted by the app (data/app_config.json)."""
+    path = CONFIG.config_file()
+    if not path.exists():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8")).get("public_base_url")
+    except (json.JSONDecodeError, OSError):
+        return None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def get_default_base_url() -> str:
+    """Base URL for generated links: env var first, then the app config file, then loopback."""
+    return os.environ.get("LEANCHAT_PUBLIC_BASE_URL") or _config_json_public_base() or DEFAULT_BASE_URL_FALLBACK
 
 
 def create_invite_link(
@@ -49,7 +71,7 @@ def create_invite_link(
     """Create a single-use invitation link."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    registry = UserRegistry(str(db_path))
+    registry = UserRegistry(str(db_path), server_kek=CONFIG.server_kek_bytes())
     registry.init_db()
 
     try:
@@ -71,7 +93,7 @@ def create_reset_link(
     """Create a single-use password reset link."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    registry = UserRegistry(str(db_path))
+    registry = UserRegistry(str(db_path), server_kek=CONFIG.server_kek_bytes())
     registry.init_db()
 
     try:
@@ -91,7 +113,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
         email=args.email,
         db_path=db_path,
         expires_in_days=args.expires_days,
-        base_url=args.base_url,
+        base_url=args.base_url or get_default_base_url(),
     )
     print(f"Invitation link (single-use, bound to {args.email}):")
     print(f"  {link}")
@@ -105,7 +127,7 @@ def cmd_reset(args: argparse.Namespace) -> int:
         email=args.email,
         db_path=db_path,
         expires_in_days=args.expires_days,
-        base_url=args.base_url,
+        base_url=args.base_url or get_default_base_url(),
     )
     print(f"Password reset link (single-use, bound to {args.email}):")
     print(f"  {link}")
@@ -143,8 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     invite_parser.add_argument(
         "-u", "--base-url",
-        default=DEFAULT_BASE_URL,
-        help=f"Base URL for generated links (default: {DEFAULT_BASE_URL})",
+        default=None,
+        help=f"Base URL for generated links, without port (default: {get_default_base_url()})",
     )
     invite_parser.set_defaults(func=cmd_invite)
 
@@ -172,8 +194,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     reset_parser.add_argument(
         "-u", "--base-url",
-        default=DEFAULT_BASE_URL,
-        help=f"Base URL for generated links (default: {DEFAULT_BASE_URL})",
+        default=None,
+        help=f"Base URL for generated links, without port (default: {get_default_base_url()})",
     )
     reset_parser.set_defaults(func=cmd_reset)
 

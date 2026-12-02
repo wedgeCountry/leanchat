@@ -28,7 +28,7 @@ TERMS_VERSION = "2025-01"
 
 
 def init_auth(app: FastAPI, cfg: AppConfig) -> AuthConfig:
-    registry = UserRegistry(cfg.registry_path)
+    registry = UserRegistry(cfg.registry_path, server_kek=cfg.server_kek_bytes())
     registry.init_db()
     _, config = mount_auth(
         app,

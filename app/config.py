@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = REPO_ROOT / ".env"
@@ -51,6 +52,11 @@ class AppConfig(BaseModel):
     secret: str
     registry_path: Path
     users_dir: Path
+    # KEK der user_registry-Bibliothek (wrappt die per-user DEKs bei key_mode "server", dem
+    # Default von create_user); wird dem Registry-Konstruktor explizit uebergeben und nicht
+    # der Prozessumgebung ueberlassen. Kein Pflichtfeld: ohne KEK bleibt die Registry
+    # lesbar (Login bestehender private-Mode-User), nur die server-mode Registrierung fehlt.
+    server_kek: str | None = None
     default_llm_host: str = Field(default="127.0.0.1", min_length=1)
     default_llm_port: str = "1234"
     default_api_key: str = ""
@@ -59,6 +65,9 @@ class AppConfig(BaseModel):
     voice_base: str = Field(default="http://127.0.0.1:8001", min_length=1)
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
+    # Oeffentliche Adresse der App (Caddy terminiert TLS und leitet ohne Port-Weitergabe weiter);
+    # daraus werden Einladungs-/Reset-Links gebaut - der interne Port taucht darin nie auf
+    public_base_url: str = Field(default="http://127.0.0.1", min_length=1)
     ssl_certfile: Path | None = None
     ssl_keyfile: Path | None = None
     app_config_path: Path | None = None
@@ -78,7 +87,7 @@ class AppConfig(BaseModel):
         return self
 
     def to_dict(self) -> dict[str, Any]:
-        # secret und default_api_key werden bewusst NICHT persistiert:
+        # secret, server_kek und default_api_key werden bewusst NICHT persistiert:
         # keine Secrets at rest in der app_config.json (liegen in .env/.secret).
         return {
             "data_dir": str(self.data_dir),
@@ -91,6 +100,7 @@ class AppConfig(BaseModel):
             "voice_base": self.voice_base,
             "host": self.host,
             "port": self.port,
+            "public_base_url": self.public_base_url,
             "ssl_certfile": str(self.ssl_certfile) if self.ssl_certfile else None,
             "ssl_keyfile": str(self.ssl_keyfile) if self.ssl_keyfile else None,
             "app_config_path": str(self.app_config_path) if self.app_config_path else None,
@@ -102,6 +112,24 @@ class AppConfig(BaseModel):
             "hot_session_ttl_s": self.hot_session_ttl_s,
             "visit_stack_size": self.visit_stack_size,
         }
+
+    @field_validator("server_kek")
+    @classmethod
+    def _normalize_server_kek(cls, value: str | None) -> str | None:
+        # Die Bibliothek akzeptiert ausschliesslich 32 Bytes als 64 Hex-Zeichen (bytes.fromhex);
+        # hier validiert, damit ein Tippfehler (z. B. base64) beim Start faellt und nicht erst
+        # spaeter bei create_user - dann naemlich mit ValueError im Registrierungsformular.
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError("server_kek muss 64 Hex-Zeichen (32 Bytes) oder leer sein")
+        return value
+
+    def server_kek_bytes(self) -> bytes | None:
+        return bytes.fromhex(self.server_kek) if self.server_kek else None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AppConfig":
@@ -138,6 +166,8 @@ ENV_FIELD_SPEC: dict[str, tuple[str, Callable[[str], Any]]] = {
     "voice_base": ("LEANCHAT_VOICE_BASE", str),
     "host": ("LEANCHAT_HOST", str),
     "port": ("LEANCHAT_PORT", int),
+    "public_base_url": ("LEANCHAT_PUBLIC_BASE_URL", str),
+    "server_kek": ("USER_REGISTRY_SERVER_KEK", str),
     "ssl_certfile": ("LEANCHAT_SSL_CERTFILE", _parse_env_path),
     "ssl_keyfile": ("LEANCHAT_SSL_KEYFILE", _parse_env_path),
     "app_config_path": ("LEANCHAT_CONFIG_PATH", _parse_env_path),
