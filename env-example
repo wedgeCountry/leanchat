@@ -7,27 +7,14 @@
 LEANCHAT_DATA_DIR=data
 
 # --- Pfade der Datenbanken (Default: unterhalb von LEANCHAT_DATA_DIR) ---
-# User Registry (Login-Credentials, verwaltet von der user_registry-Bibliothek)
-# LEANCHAT_REGISTRY_PATH=data/user_registry.db
-# Pro-User SQLite-Dateien (mit dem Schluessel aus der Registry verschluesselt)
+# Verschluesselte Single-User SQLite-Datei (mit dem Schluessel aus dem Server-Secret verschluesselt)
 # LEANCHAT_USERS_DIR=data/users
 # Eigener Pfad fuer die App-Config-JSON (Default: <LEANCHAT_DATA_DIR>/app_config.json)
 # LEANCHAT_CONFIG_PATH=
 
-# --- Server-Secret fuer die signierten Session-Cookies ---
+# --- Server-Secret: Quelle des Verschluesselungsschluessels der Datenbank ---
 # Leer lassen: beim Start wird automatisch ein Secret in <LEANCHAT_DATA_DIR>/.secret erzeugt
 LEANCHAT_SECRET=
-
-# --- Fallback-Secret der user_registry-Bibliothek (vendored Wheel in vendors/) ---
-# Wird nur gelesen, wenn der App kein secret_key explizit uebergeben wird; LeanChat
-# uebergibt stattdessen LEANCHAT_SECRET. Nie ein leeres/bekanntes Secret in Produktion.
-# USER_REGISTRY_SECRET_KEY=
-
-# --- Server-KEK der user_registry-Bibliothek (vendored Wheel in vendors/) ---
-# key_mode "server" (Default von create_user) wrappt den DEK unter diesem KEK;
-# ohne KEK (32 Bytes = 64 Hex-Zeichen) schlaegt die Registrierung mit ValueError fehl.
-# In Produktion immer setzen (nur als leerer Platzhalter committen).
-# USER_REGISTRY_SERVER_KEK=
 
 # --- Anzeigename der App (Browser-Titel + Header) ---
 # LEANCHAT_APP_NAME=LeanChat
@@ -52,9 +39,7 @@ LEANCHAT_ALLOW_PRIVATE_LLM=1
 # LEANCHAT_MAX_USER_STORAGE_BYTES=536870912
 # Max. Request-Body-Groesse fuer /api/* in Bytes (Content-Length-Check per Middleware, 413)
 # LEANCHAT_MAX_REQUEST_BYTES=26214400
-# Max. Anzahl der pro User und Session gemerkten Seiten (Page-Visit-Stack): navigiert ein
-# eingeloggter User per Zurueck-Button auf eine Auth-Seite (z.B. /auth/login), wird statt des
-# Login-Screens die zuletzt besuchte Seite angesteuert (Default 20).
+# Max. Anzahl der gemerkten besuchten Seiten (Page-Visit-Stack; Default 20).
 # LEANCHAT_VISIT_STACK_SIZE=20
 
 # --- MessageService: TTL (Sekunden) fuer den In-Memory-Session-State ---
@@ -70,17 +55,9 @@ LEANCHAT_ALLOW_PRIVATE_LLM=1
 LEANCHAT_HOST=127.0.0.1
 LEANCHAT_PORT=8000
 
-# --- Oeffentliche Adresse der App (fuer Einladungs-/Reset-Links) ---
-# Die App laeuft hinter Caddy (TLS-Terminierung + Reverse-Proxy): Links enthalten nur die
-# oeffentliche Host-URL, nie den internen Port. Ohne Port angeben, z. B. https://trixie.example.de
-LEANCHAT_PUBLIC_BASE_URL=http://127.0.0.1
-
 # --- TLS (optional) ---
 LEANCHAT_SSL_CERTFILE=None
 LEANCHAT_SSL_KEYFILE=None
-
-# --- Auto-Login (nur fuer Tests/E2E): kein Login noetig, Default-User wird verwendet ---
-# LEANCHAT_AUTO_LOGIN=0
 
 # --- E2E-Tests gegen ein echtes LLM (Opt-in, siehe docs/e2e_real_llm.md; nie automatisch aktiv) ---
 # LEANCHAT_E2E_REAL_LLM=0

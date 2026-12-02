@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.db import database as dbq
 
 RealAsyncClient = httpx.AsyncClient
@@ -58,7 +58,7 @@ def test_models_crud_roundtrip(client, auth_headers, app, config):
     assert "sk-neu" not in str(stored)
 
     # api_key liegt in der per-user DB (nur Test-Code liest direkt, siehe AGENTS.md)
-    user = user_identity(config.secret, "alice@example.com")
+    user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         row = dbq.q_get_llm_model(con, m["id"])
         assert row is not None and row["api_key"] == "sk-neu"
@@ -88,32 +88,16 @@ def test_first_model_becomes_default_and_delete_reassigns_default(client, auth_h
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == ""
 
 
-def test_models_require_auth_and_404(client, app):
-    from fastapi.testclient import TestClient
-
-    anon = TestClient(app)
-    assert anon.get("/api/settings/models").status_code == 401
-    assert anon.put("/api/settings/models/1", json={}).status_code == 401
-    assert anon.delete("/api/settings/models/1").status_code == 401
-    assert anon.post("/api/settings/models/test", json={}).status_code == 401
-
-
-def test_models_isolated_per_user(client, auth_headers, app):
-    from tests.conftest import login_client
-
-    m = _create_model(client, auth_headers)
-    bob = login_client(app, "bob@example.com")
-    assert bob.get("/api/settings/models", headers={}).json() == []
-    assert bob.get(f"/api/settings/models/{m['id']}").status_code == 404
-    assert bob.put(f"/api/settings/models/{m['id']}", json={"model": "gehackt"}).status_code == 404
-    assert bob.delete(f"/api/settings/models/{m['id']}").status_code == 404
-    assert client.get(f"/api/settings/models/{m['id']}", headers=auth_headers).json()["model"] == "gpt-x"
+def test_models_unknown_id_404(client, auth_headers):
+    assert client.get("/api/settings/models/999", headers=auth_headers).status_code == 404
+    assert client.put("/api/settings/models/999", json={}, headers=auth_headers).status_code == 404
+    assert client.delete("/api/settings/models/999", headers=auth_headers).status_code == 404
 
 
 def test_legacy_llm_settings_migrate_into_tile(client, auth_headers, app, config):
     """Migration: flache user_settings-Keys (base/host/port/model/api_key) landen in einem
     Tile, default_model_id zeigt darauf, die Legacy-Keys werden entfernt."""
-    user = user_identity(config.secret, "alice@example.com")
+    user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         dbq.q_set_user_setting(con, "host", "10.1.2.3")
         dbq.q_set_user_setting(con, "port", "8000")

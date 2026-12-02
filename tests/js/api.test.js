@@ -43,13 +43,6 @@ test("204 returns null without parsing", async () => {
   assert.equal(await api.del("/sessions/s1"), null);
 });
 
-test("401 dispatches leanchat:unauthorized and throws", async () => {
-  const { events } = stubEnv({ status: 401, body: '{"detail":"Nicht authentifiziert"}' });
-  await assert.rejects(api.get("/sessions"), /Nicht authentifiziert/);
-  assert.equal(events.length, 1);
-  assert.equal(events[0].type, "leanchat:unauthorized");
-});
-
 test("non-ok throws the detail message from the JSON body", async () => {
   stubEnv({ status: 409, body: '{"detail":"Es laeuft bereits eine Generierung"}' });
   await assert.rejects(api.post("/chat", {}), /bereits eine Generierung/);

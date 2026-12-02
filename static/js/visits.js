@@ -3,9 +3,8 @@ import { state } from "./state.js";
 import { openSession } from "./sessions.js";
 
 // In-App-Views der SPA werden als eigener Pfad kodiert ("/s/<id>") und zusaetzlich
-// serverseitig im Visit-Stack der Session gemeldet, damit die Zurueck-Taste auch
-// innerhalb der App (gleiche Seite, anderer Zustand) zur zuletzt besuchten View
-// zurueckfuehrt statt z. B. auf /auth/login zu landen.
+// serverseitig im Visit-Stack gemeldet, damit die Zurueck-Taste auch innerhalb
+// der App (gleiche Seite, anderer Zustand) zur zuletzt besuchten View zurueckfuehrt.
 let suppressViewPush = false;
 
 export function viewPath() {

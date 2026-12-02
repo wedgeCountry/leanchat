@@ -7,13 +7,11 @@ validation. The remediation described in the last section is part of the same ch
 
 LeanChat is a lean chat UI for OpenAI-compatible endpoints:
 
-- **Backend**: FastAPI (`app/`), uvicorn, per-user **encrypted SQLite** files
-  (Fernet, key derived from the server secret + e-mail via Argon2id with a
-  per-user salt; legacy SHA-256 keys migrate automatically on next write).
-- **Auth**: vendored `user_registry` wheel — registry DB, signed session cookies,
-  `/auth` pages (login/register/password/terms/imprint).
+- **Backend**: FastAPI (`app/`), uvicorn, single-user **encrypted SQLite** file
+  (Fernet, key derived from the server secret via Argon2id; legacy SHA-256 keys
+  migrate automatically on next write). No login/registration (single-user mode).
 - **Generation**: `POST /api/chat` starts a background task (`run_generation`)
-  that persists each completed LLM stream block into the per-user DB; the client
+  that persists each completed LLM stream block into the DB; the client
   polls `GET /api/sessions/{id}`. Abort races against response-open and every
   chunk read.
 - **Frontend**: static vanilla ES modules, no build step, `data-testid` selectors
@@ -23,8 +21,7 @@ LeanChat is a lean chat UI for OpenAI-compatible endpoints:
 
 - **Security posture is solid for the scope**: SSRF protection for user-controlled
   LLM URLs (`LlmUrlValidator`, DNS-resolved, private/loopback/CGNAT blocked unless
-  loopback bind or `LEANCHAT_ALLOW_PRIVATE_LLM=1`), CSP/security headers with a
-  relaxed CSP only for the `/auth` pages, request-size limits (global + per-upload
+  loopback bind or `LEANCHAT_ALLOW_PRIVATE_LLM=1`), CSP/security headers, request-size limits (global + per-upload
   byte cap + per-user storage quota), rate-limited client-log endpoint, upstream
   error bodies never leaked to the client, secrets never persisted at rest
   (`AppConfig.to_dict` filters them, `.secret` file is `0600`).
@@ -64,8 +61,6 @@ LeanChat is a lean chat UI for OpenAI-compatible endpoints:
 
 - `tests/` is not under `mypy --strict` (fixtures/helpers are untyped by style);
   mypy covers `app/`, `scripts/` and the root `main.py`.
-- The vendored wheels (`user_registry`, `trixie_ai`, `voice_companion`) ship no
-  `py.typed`; they are `Any` for mypy via per-module overrides.
 - `ChatMessage.content` stays `Any` — it mirrors the LLM wire format (string or
   content-part list).
 
@@ -89,8 +84,7 @@ LeanChat is a lean chat UI for OpenAI-compatible endpoints:
      `ChatAbortRequest.session_id` got length limits; DB rows are re-validated via
      `MessageOut.model_validate(...)` on the way out.
 4. **mypy in CI + docs**: `[tool.mypy]` strict config in `pyproject.toml`
-   (`files = ["app", "scripts", "main.py"]`, overrides for the untyped vendored
-   wheels), `mypy` added to the dev extras, new CI job `typecheck`, testing
+   (`files = ["app", "scripts", "main.py"]`,    wheels), `mypy` added to the dev extras, new CI job `typecheck`, testing
    commands documented in `AGENTS.md`/`README.md`.
 
 ## Verification

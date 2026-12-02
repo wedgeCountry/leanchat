@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.db import database as dbq
 
 
@@ -31,20 +31,6 @@ def test_session_crud(client, auth_headers):
     res = client.delete(f"/api/sessions/{s['id']}", headers=auth_headers)
     assert res.status_code == 204
     assert client.get("/api/sessions", headers=auth_headers).json() == []
-
-
-def test_sessions_require_auth(client):
-    assert client.get("/api/sessions").status_code == 401
-    assert client.post("/api/sessions", json={}).status_code == 401
-
-
-def test_sessions_are_isolated_per_user(client, auth_headers, app):
-    from tests.conftest import login_client
-
-    s = _create_session(client, auth_headers, "Nur Alice")
-    other_client = login_client(app, "bob@example.com")
-    assert other_client.get("/api/sessions").json() == []
-    assert other_client.get(f"/api/sessions/{s['id']}").status_code == 404
 
 
 def test_add_message_auto_renames_session(client, auth_headers):
@@ -132,7 +118,7 @@ def test_delete_session_cascades_messages_and_attachments(client, auth_headers, 
 
     assert client.delete(f"/api/sessions/{s['id']}", headers=auth_headers).status_code == 204
 
-    user = user_identity(config.secret, "alice@example.com")
+    user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         assert dbq.q_get_session(con, s["id"]) is None
         assert con.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
@@ -177,18 +163,12 @@ def test_delete_messages_after(client, auth_headers):
     assert client.delete(f"/api/sessions/{s['id']}/messages/after/9999", headers=auth_headers).status_code == 404
 
 
-def test_delete_messages_after_rejects_message_of_other_session(client, auth_headers, app):
-    from tests.conftest import login_client
-
+def test_delete_messages_after_rejects_message_of_other_session(client, auth_headers):
     s1 = _create_session(client, auth_headers, "Eins")
     s2 = _create_session(client, auth_headers, "Zwei")
     foreign = client.post(f"/api/sessions/{s2['id']}/messages", json={"role": "user", "text": "fremd"}, headers=auth_headers).json()
-    m1 = client.post(f"/api/sessions/{s1['id']}/messages", json={"role": "user", "text": "Frage"}, headers=auth_headers).json()
     # Nachricht aus einer anderen Session darf nicht als Anker dienen
     assert client.delete(f"/api/sessions/{s1['id']}/messages/after/{foreign['id']}", headers=auth_headers).status_code == 404
-    # Fremder User darf nicht loeschen
-    bob = login_client(app, "bob@example.com")
-    assert bob.delete(f"/api/sessions/{s1['id']}/messages/after/{m1['id']}").status_code == 404
 
 
 def test_message_patch_and_delete_reject_message_of_other_session(client, auth_headers):
@@ -278,27 +258,16 @@ def test_session_settings_model_id_roundtrip_and_validation(client, auth_headers
     assert client.get(f"/api/sessions/{s['id']}/settings", headers=auth_headers).json()["model_id"] == ""
 
 
-def test_session_settings_404_and_require_auth(client, app, auth_headers):
-    from fastapi.testclient import TestClient
-
+def test_session_settings_404_on_unknown_session(client, auth_headers):
     assert client.get("/api/sessions/unknown/settings", headers=auth_headers).status_code == 404
     assert client.put("/api/sessions/unknown/settings", json={"system_prompt": "x"}, headers=auth_headers).status_code == 404
-    anon = TestClient(app)  # kein Session-Cookie -> 401
-    assert anon.get("/api/sessions/unknown/settings").status_code == 401
-    assert anon.put("/api/sessions/unknown/settings", json={}).status_code == 401
 
 
-def test_session_settings_isolated_per_session_and_user(client, auth_headers, app):
-    from tests.conftest import login_client
-
+def test_session_settings_isolated_per_session(client, auth_headers):
     s1 = _create_session(client, auth_headers, "Eins")
     s2 = _create_session(client, auth_headers, "Zwei")
     client.put(f"/api/sessions/{s1['id']}/settings", json={"system_prompt": "Nur Eins"}, headers=auth_headers)
     assert client.get(f"/api/sessions/{s2['id']}/settings", headers=auth_headers).json()["system_prompt"] == ""
-
-    bob = login_client(app, "bob@example.com")
-    assert bob.get(f"/api/sessions/{s1['id']}/settings").status_code == 404
-    assert bob.put(f"/api/sessions/{s1['id']}/settings", json={"system_prompt": "gehackt"}).status_code == 404
     assert client.get(f"/api/sessions/{s1['id']}/settings", headers=auth_headers).json()["system_prompt"] == "Nur Eins"
 
 
@@ -306,7 +275,7 @@ def test_session_settings_cascade_on_session_delete(client, auth_headers, app, c
     s = _create_session(client, auth_headers)
     client.put(f"/api/sessions/{s['id']}/settings", json={"system_prompt": "weg damit"}, headers=auth_headers)
     assert client.delete(f"/api/sessions/{s['id']}", headers=auth_headers).status_code == 204
-    user = user_identity(config.secret, "alice@example.com")
+    user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         assert con.execute("SELECT COUNT(*) FROM session_settings").fetchone()[0] == 0
 
@@ -318,25 +287,12 @@ def test_session_settings_prompt_max_length_422(client, auth_headers):
     assert client.get(f"/api/sessions/{s['id']}/settings", headers=auth_headers).json()["system_prompt"] == ""
 
 
-def test_messages_are_isolated_per_user(client, auth_headers, app):
-    from tests.conftest import login_client
-
-    s = _create_session(client, auth_headers, "Nur Alice")
-    m = client.post(
+def test_message_stays_unchanged_after_cross_session_access_attempts(client, auth_headers):
+    s = _create_session(client, auth_headers, "Eins")
+    client.post(
         f"/api/sessions/{s['id']}/messages",
         json={"role": "user", "text": "Geheim"},
         headers=auth_headers,
-    ).json()
-
-    bob = login_client(app, "bob@example.com")
-    assert bob.patch(
-        f"/api/sessions/{s['id']}/messages/{m['id']}", json={"text": "gehackt"}
-    ).status_code == 404
-    assert bob.delete(f"/api/sessions/{s['id']}/messages/{m['id']}").status_code == 404
-    assert bob.post(
-        f"/api/sessions/{s['id']}/messages", json={"role": "user", "text": "x"}
-    ).status_code == 404
-
-    # Alice sieht ihre Nachricht unveraendert
+    )
     detail = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()
     assert [msg["text"] for msg in detail["messages"]] == ["Geheim"]

@@ -5,9 +5,8 @@ import json
 import time
 
 import httpx
-from fastapi.testclient import TestClient
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.db import database as dbq
 from app.services.chat import MessageService
 
@@ -157,11 +156,6 @@ def test_chat_marks_session_generating_while_running(client, auth_headers, monke
     _wait_generation(client, auth_headers, sid)
 
 
-def test_chat_requires_auth(client):
-    res = client.post("/api/chat", json={"session_id": "x", "model": "m", "messages": []})
-    assert res.status_code == 401
-
-
 def test_chat_unknown_session_404(client, auth_headers):
     res = _start_chat(client, auth_headers, "does-not-exist")
     assert res.status_code == 404
@@ -209,7 +203,7 @@ def test_chat_abort_clears_stale_generating_flag(client, app, auth_headers, monk
     Abort-Request darf eine spaetere Generierung derselben Session nicht sofort abbrechen."""
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid)
-    user = user_identity("test-secret", "alice@example.com")
+    user = single_user_identity("test-secret")
     asyncio.run(app.state.store.set_generating(user, sid, True))
     assert client.get(f"/api/sessions/{sid}", headers=auth_headers).json()["generating"] is True
     assert not any(st.generation for st in app.state.message_service._sessions.values())
@@ -233,7 +227,7 @@ def test_chat_heals_stale_generating_flag_instead_of_409(client, app, auth_heade
     seen = _mock_llm(monkeypatch)
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid)
-    user = user_identity("test-secret", "alice@example.com")
+    user = single_user_identity("test-secret")
     asyncio.run(app.state.store.set_generating(user, sid, True))
     assert client.get(f"/api/sessions/{sid}", headers=auth_headers).json()["generating"] is True
     assert not any(st.generation for st in app.state.message_service._sessions.values())
@@ -340,7 +334,7 @@ def test_tool_results_persisted_in_db_even_when_tool_output_hidden(client, app, 
     assert types[("assistant", "toolresult")] == "f: 42 Grad"
 
     # direkt in der per-user DB: eigene toolresult-Zeile mit dem Ergebnis-Text
-    user = user_identity(app.state.config.secret, "alice@example.com")
+    user = single_user_identity(app.state.config.secret)
     with app.state.db.user_db(user) as con:
         rows = dbq.q_get_messages(con, sid)
     db_types = {(m["role"], m["type"]): m["text"] for m in rows}
@@ -704,9 +698,7 @@ def test_chat_stream_idle_when_nothing_running(client, auth_headers):
     assert events == [{"type": "idle"}]
 
 
-def test_chat_stream_requires_auth_and_known_session(client, app, auth_headers):
-    anon = TestClient(app)  # kein Session-Cookie -> 401
-    assert anon.get("/api/chat/stream/x").status_code == 401
+def test_chat_stream_unknown_session_404(client, auth_headers):
     assert client.get("/api/chat/stream/does-not-exist", headers=auth_headers).status_code == 404
 
 

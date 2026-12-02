@@ -1,7 +1,7 @@
 """Integrations-Tests ueber mehrere Endpunkte hinweg (TestClient + echte App).
 
-- Gleichzeitige Generierungen zweier User duerfen sich nicht beeinflussen
-  (pro-User generating-Flag / Abort-Key).
+- Gleichzeitige Generierungen zweier Sessions duerfen sich nicht beeinflussen
+  (pro-Session generating-Flag / Abort-Key).
 - Settings und Sessions muessen einen App-Neustart (neue App-Instanz auf
   demselben Datenverzeichnis) ueberleben.
 - Abbruch ueber die API behaelt die gestreamte Teilausgabe (End-to-End).
@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.services.chat import MessageService
-from tests.conftest import login_client, login_via_api
 
 
 def _new_session(client, headers, name="Int") -> str:
@@ -44,13 +43,13 @@ def _wait_generating(client, headers, sid: str, timeout: float = 5.0) -> dict:
     raise AssertionError(f"Generierung wurde nicht fertig: {last}")
 
 
-def test_concurrent_generations_of_two_users_are_independent(client, auth_headers, app, monkeypatch):
-    """Regression: generating-Flag und Abort-Key sind pro User+Session scoped."""
+def test_concurrent_generations_of_two_sessions_are_independent(client, auth_headers, monkeypatch):
+    """Regression: generating-Flag und Abort-Key sind pro Session scoped."""
     gates = {}
 
     async def fake_generate(self, user, sid, state, active, *args, **kwargs):
         gate = asyncio.Event()
-        gates[f"{user['uid']}:{sid}"] = gate
+        gates[sid] = gate
         await self._store.set_generating(user, sid, True)
         try:
             await asyncio.wait_for(gate.wait(), timeout=10)
@@ -59,36 +58,33 @@ def test_concurrent_generations_of_two_users_are_independent(client, auth_header
 
     monkeypatch.setattr(MessageService, "_generate", fake_generate)
 
-    alice = client  # auth_headers = alice
-    sid_a = _new_session(alice, auth_headers, "Alice")
-    # Context-Manager noetig, damit Bobs Hintergrund-Task nicht mit dem Request endet
-    with login_client(app, "bob@example.com") as bob:
-        sid_b = _new_session(bob, {}, "Bob")
+    sid_a = _new_session(client, auth_headers, "A")
+    sid_b = _new_session(client, auth_headers, "B")
 
-        assert _start_chat(alice, auth_headers, sid_a).status_code == 202
-        # Bob darf trotz laufender Alice-Generierung sofort starten (kein globales 409)
-        assert _start_chat(bob, {}, sid_b).status_code == 202
+    assert _start_chat(client, auth_headers, sid_a).status_code == 202
+    # zweite Session darf trotz laufender erster Generierung sofort starten (kein globales 409)
+    assert _start_chat(client, auth_headers, sid_b).status_code == 202
 
-        # Beide Sessions sind unabhaengig als "generating" markiert
-        deadline = time.time() + 5
-        while time.time() < deadline:
-            gen_a = alice.get(f"/api/sessions/{sid_a}", headers=auth_headers).json()["generating"]
-            gen_b = bob.get(f"/api/sessions/{sid_b}").json()["generating"]
-            if gen_a and gen_b:
-                break
-            time.sleep(0.05)
-        assert gen_a and gen_b
+    # Beide Sessions sind unabhaengig als "generating" markiert
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        gen_a = client.get(f"/api/sessions/{sid_a}", headers=auth_headers).json()["generating"]
+        gen_b = client.get(f"/api/sessions/{sid_b}", headers=auth_headers).json()["generating"]
+        if gen_a and gen_b:
+            break
+        time.sleep(0.05)
+    assert gen_a and gen_b
 
-        for gate in gates.values():
-            gate.set()
-        assert _wait_generating(alice, auth_headers, sid_a)["generating"] is False
-        assert _wait_generating(bob, {}, sid_b)["generating"] is False
+    for gate in gates.values():
+        gate.set()
+    assert _wait_generating(client, auth_headers, sid_a)["generating"] is False
+    assert _wait_generating(client, auth_headers, sid_b)["generating"] is False
 
 
 def test_settings_and_sessions_survive_app_restart(config):
     """Neue App-Instanz auf demselben Datenverzeichnis sieht alte Daten."""
     app1 = create_app(config=config)
-    client1 = login_client(app1, "restart@example.com")
+    client1 = TestClient(app1)
     res = client1.post(
         "/api/settings/models",
         json={"host": "10.0.0.9", "port": "1234", "model": "gpt-restart"},
@@ -107,10 +103,9 @@ def test_settings_and_sessions_survive_app_restart(config):
     )
     assert res.status_code == 201, res.text
 
-    # "Neustart": frische App-Instanz, gleiche Registry + gleiche per-user DB
+    # "Neustart": frische App-Instanz, gleiches Datenverzeichnis
     app2 = create_app(config=config)
     client2 = TestClient(app2)
-    login_via_api(client2, "restart@example.com")
 
     settings = client2.get("/api/settings").json()
     assert settings["theme"] == "dark"

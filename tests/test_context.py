@@ -1,4 +1,4 @@
-"""Unit-Tests fuer app/services/context.py (LLM-History via trixie_ai.LlmContext)."""
+"""Unit-Tests fuer app/services/context.py (LLM-History via app.models.LlmContext)."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, UploadFile, WebSocket
 from fastapi.responses import Response
 
 from ..config import AppConfig
@@ -64,11 +64,7 @@ async def voice_tts(
 async def voice_stt_stream(ws: WebSocket, language: str | None = None) -> None:
     """WS-Proxy zu /v1/stt/stream des Voice-Companions: Streaming-STT mit
     partial/final-Events, damit der Composer live mitgeschrieben wird."""
-    try:
-        get_current_user_ws(ws)
-    except HTTPException:
-        await ws.close(code=4401)
-        return
+    get_current_user_ws(ws)
     await ws.accept()
     config: AppConfig = ws.app.state.config
     try:

@@ -122,28 +122,27 @@ def test_wrong_key_cannot_decrypt(db):
             pass
 
 
-def test_user_identity_is_derived_from_secret_and_email():
-    from app.auth import user_identity
+def test_single_user_identity_is_derived_from_secret():
+    from app.identity import SINGLE_USER_EMAIL, SINGLE_USER_NAME, single_user_identity
 
-    a = user_identity("secret-1", "Alice@Example.com")
-    b = user_identity("secret-1", "alice@example.com")
-    c = user_identity("secret-2", "alice@example.com")
-    assert a["uid"] == b["uid"] and a["key"] == b["key"]  # E-Mail case-insensitive, Ableitung deterministisch
-    assert a["uid"] == c["uid"] and a["key"] != c["key"]  # uid aus E-Mail, Schluessel aus Secret + E-Mail
-    assert a["email"] == "alice@example.com"
-    assert a["username"] == "alice"
+    a = single_user_identity("secret-1")
+    b = single_user_identity("secret-1")
+    c = single_user_identity("secret-2")
+    assert a["uid"] == b["uid"] and a["key"] == b["key"]  # Ableitung deterministisch
+    assert a["uid"] == c["uid"] and a["key"] != c["key"]  # uid fix, Schluessel aus dem Secret
+    assert a["email"] == SINGLE_USER_EMAIL
+    assert a["username"] == SINGLE_USER_NAME
     assert len(base64.urlsafe_b64decode(a["key"])) == 32
 
 
 def test_user_db_migrates_legacy_key_on_write(db):
     """Mit der alten SHA-256-Ableitung verschluesselte DBs werden per Legacy-Fallback
     gelesen und beim naechsten Schreibzugriff mit dem neuen Argon2id-Schluessel persistiert."""
-    from app.auth import legacy_key, user_identity
+    from app.identity import legacy_key, single_user_identity
 
     secret = "migrations-secret"
-    email = "migrate@example.com"
-    identity = user_identity(secret, email)
-    legacy_user = {"uid": identity["uid"], "email": email, "username": email, "key": legacy_key(secret, email)}
+    identity = single_user_identity(secret)
+    legacy_user = {"uid": identity["uid"], "email": identity["email"], "username": identity["username"], "key": legacy_key(secret)}
     with db.user_db(legacy_user) as con:
         s = q_create_session(con, "Alt")
     with db.user_db(identity) as con:

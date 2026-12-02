@@ -1,4 +1,4 @@
-"""Start a LeanChat instance in testing mode with a real LLM and auto-login.
+"""Start a LeanChat instance in testing mode with a real LLM.
 
 Usage (from the repository root):
 
@@ -9,7 +9,6 @@ Usage (from the repository root):
 - Configures the app to use an LLM endpoint (default: http://127.0.0.1:1234/v1,
   override via --llm-base or LEANCHAT_E2E_LLM_BASE)
 - Uses model: openai/google/gemma-4-e4b
-- Enables auto-login (no login required, uses default test user)
 - Uses the persistent data-test/ directory by default (data survives reruns),
   or mockdata/ with --mockdata, or a custom path with --data-dir
 - Press Ctrl+C to stop the server
@@ -27,9 +26,9 @@ E2E_DIR = REPO_ROOT / "tests" / "e2e"
 
 
 def _init_test_database(data_dir: Path) -> None:
-    """Initialize the per-user test database with sample data for testing."""
-    from app.auth import user_identity
+    """Initialize the single-user test database with sample data for testing."""
     from app.db.database import Database
+    from app.identity import single_user_identity
 
     print(f"Initializing test database in {data_dir}", flush=True)
 
@@ -37,23 +36,15 @@ def _init_test_database(data_dir: Path) -> None:
     users_dir = data_dir / "users"
     users_dir.mkdir(parents=True, exist_ok=True)
 
-    # Note: We don't create the user_registry.db here - the user_registry library
-    # will create it with the correct schema when init_db() is called, and the
-    # auto-login flow registers the test user on first request. The per-user DB
-    # identity is derived from secret + e-mail, no local users table needed.
-    (data_dir / "user_registry.db").parent.mkdir(parents=True, exist_ok=True)
-
     db = Database(data_dir, users_dir=users_dir)
 
-    # Use the same email that the auto-login system expects
     secret = "test-secret"
-    test_email = "testuser@example.com"
-    user = user_identity(secret, test_email)
+    user = single_user_identity(secret)
 
     with db.user_db(user) as con:
         existing = con.execute("SELECT COUNT(*) FROM user_settings").fetchone()[0]
         if existing:
-            print(f"Test data for user {test_email} already exists", flush=True)
+            print("Test data already exists", flush=True)
         else:
             # Add some user settings
             con.execute(
@@ -64,12 +55,12 @@ def _init_test_database(data_dir: Path) -> None:
                 "INSERT INTO user_settings (key, value) VALUES (?, ?)",
                 ("bubbles_deletable", "true")
             )
-            print(f"Initialized test data for user {test_email} (uid: {user['uid']})", flush=True)
+            print(f"Initialized test data (uid: {user['uid']})", flush=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run a LeanChat testing instance with real LLM and auto-login."
+        description="Run a LeanChat testing instance with real LLM."
     )
     parser.add_argument(
         "--host",
@@ -143,7 +134,6 @@ def main() -> None:
     env = os.environ.copy()
     env.update({
         "LEANCHAT_DATA_DIR": str(data_dir),
-        "LEANCHAT_REGISTRY_PATH": str(data_dir / "user_registry.db"),
         "LEANCHAT_USERS_DIR": str(data_dir / "users"),
         "LEANCHAT_SECRET": "test-secret",
         "LEANCHAT_API_KEY": "test-api-key",
@@ -152,12 +142,10 @@ def main() -> None:
         "LEANCHAT_MODEL": llm_model,
         "LEANCHAT_HOST": args.host,
         "LEANCHAT_PORT": str(args.port),
-        "LEANCHAT_AUTO_LOGIN": "1",  # Enable auto-login for testing
     })
 
     # Start LeanChat
     print(f"Starting LeanChat on http://{args.host}:{args.port}/...", flush=True)
-    print(f"Auto-login enabled - no login required!", flush=True)
     print(f"Press Ctrl+C to stop the server...", flush=True)
 
     try:

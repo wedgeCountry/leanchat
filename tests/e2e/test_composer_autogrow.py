@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.e2e.test_user_journey import T, _login, _register_client
+from tests.e2e.test_user_journey import T, _api_client, _login
 
 pytestmark = pytest.mark.e2e
 
@@ -50,9 +50,8 @@ def _metrics(page):
 
 
 def test_input_grows_at_line_wrap_and_shrinks_on_delete(mobile_page, base_url):
-    email = "autogrow-user@example.com"
-    _register_client(base_url, email, "Geheim-123")
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _api_client(base_url)
+    _login(mobile_page, base_url)
     mobile_page.wait_for_selector(T["chat_input"])
     ta = mobile_page.locator(T["chat_input"])
     ta.click()
@@ -95,9 +94,8 @@ def test_input_grows_at_line_wrap_and_shrinks_on_delete(mobile_page, base_url):
 
 
 def test_input_caps_at_max_height_and_scrolls(mobile_page, base_url):
-    email = "autogrow-cap-user@example.com"
-    _register_client(base_url, email, "Geheim-123")
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _api_client(base_url)
+    _login(mobile_page, base_url)
     mobile_page.wait_for_selector(T["chat_input"])
     ta = mobile_page.locator(T["chat_input"])
     ta.click()

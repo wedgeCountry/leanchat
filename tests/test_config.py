@@ -12,7 +12,6 @@ def _make_config(tmp_path) -> AppConfig:
     return AppConfig(
         data_dir=data,
         secret="cfg-secret",
-        registry_path=data / "user_registry.db",
         users_dir=data / "users",
         default_llm_host="llm.test",
         default_llm_port="",
@@ -95,24 +94,20 @@ def test_ensure_env_file_copies_example_once(tmp_path):
 def test_load_config_uses_env_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("LEANCHAT_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LEANCHAT_SECRET", "cfg-secret")
-    monkeypatch.setenv("LEANCHAT_REGISTRY_PATH", str(tmp_path / "custom" / "registry.db.enc"))
     monkeypatch.setenv("LEANCHAT_USERS_DIR", str(tmp_path / "custom" / "users"))
     monkeypatch.setenv("LEANCHAT_PORT", "9001")
     config = load_config()
     assert config.data_dir == (tmp_path / "data").resolve()
     assert config.secret == "cfg-secret"
-    assert config.registry_path == (tmp_path / "custom" / "registry.db.enc").resolve()
     assert config.users_dir == (tmp_path / "custom" / "users").resolve()
     assert config.port == 9001
 
 
-def test_load_config_defaults_derive_db_paths_from_data_dir(tmp_path, monkeypatch):
+def test_load_config_defaults_derive_users_dir_from_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("LEANCHAT_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LEANCHAT_SECRET", "cfg-secret")
-    for var in ("LEANCHAT_REGISTRY_PATH", "LEANCHAT_USERS_DIR"):
-        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("LEANCHAT_USERS_DIR", raising=False)
     config = load_config()
-    assert config.registry_path == config.data_dir / "user_registry.db"
     assert config.users_dir == config.data_dir / "users"
 
 
@@ -128,7 +123,7 @@ def test_load_config_reads_app_name_from_env(tmp_path, monkeypatch):
 def test_app_config_default_app_name(tmp_path):
     from app.config import AppConfig
 
-    cfg = AppConfig(data_dir=tmp_path, secret="s", registry_path=tmp_path / "r.db", users_dir=tmp_path / "u")
+    cfg = AppConfig(data_dir=tmp_path, secret="s", users_dir=tmp_path / "u")
     assert cfg.app_name == "LeanChat"
 
 
@@ -178,15 +173,6 @@ def test_load_config_env_path_none_means_unset(tmp_path, monkeypatch):
     assert cfg.ssl_certfile == tmp_path / "cert.pem"
 
 
-def test_load_config_reads_auto_login_from_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LEANCHAT_AUTO_LOGIN", "1")
-    cfg = load_config(data_dir=tmp_path / "data", secret="s")
-    assert cfg.auto_login is True
-    assert cfg.to_dict()["auto_login"] is True
-    monkeypatch.setenv("LEANCHAT_AUTO_LOGIN", "0")
-    assert load_config(data_dir=tmp_path / "data", secret="s").auto_login is False
-
-
 def test_loopback_host_auto_enables_private_llm(tmp_path, monkeypatch):
     monkeypatch.setenv("LEANCHAT_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LEANCHAT_SECRET", "s")
@@ -211,21 +197,21 @@ def test_public_host_blocks_private_llm_by_default_with_limit_defaults(tmp_path,
 
 def test_app_config_rejects_invalid_port(tmp_path):
     with pytest.raises(ValidationError):
-        AppConfig(data_dir=tmp_path, secret="s", registry_path=tmp_path / "r.db", users_dir=tmp_path / "u", port=0)
+        AppConfig(data_dir=tmp_path, secret="s", users_dir=tmp_path / "u", port=0)
     with pytest.raises(ValidationError):
-        AppConfig(data_dir=tmp_path, secret="s", registry_path=tmp_path / "r.db", users_dir=tmp_path / "u", port=70000)
+        AppConfig(data_dir=tmp_path, secret="s", users_dir=tmp_path / "u", port=70000)
 
 
 def test_app_config_rejects_non_positive_limits(tmp_path):
     with pytest.raises(ValidationError):
-        AppConfig(data_dir=tmp_path, secret="s", registry_path=tmp_path / "r.db", users_dir=tmp_path / "u", max_upload_bytes=0)
+        AppConfig(data_dir=tmp_path, secret="s", users_dir=tmp_path / "u", max_upload_bytes=0)
     with pytest.raises(ValidationError):
-        AppConfig(data_dir=tmp_path, secret="s", registry_path=tmp_path / "r.db", users_dir=tmp_path / "u", max_request_bytes=-1)
+        AppConfig(data_dir=tmp_path, secret="s", users_dir=tmp_path / "u", max_request_bytes=-1)
 
 
 def test_app_config_from_dict_rejects_unknown_keys(tmp_path):
     with pytest.raises(ValidationError):
-        AppConfig.from_dict({"data_dir": str(tmp_path), "secret": "s", "registry_path": "r.db", "users_dir": "u", "typo_key": 1})
+        AppConfig.from_dict({"data_dir": str(tmp_path), "secret": "s", "users_dir": "u", "typo_key": 1})
 
 
 def test_load_config_reads_hot_session_ttl_and_validates_it(tmp_path, monkeypatch):
@@ -249,6 +235,6 @@ def test_every_env_variable_is_documented_in_env_example():
 
     raw = ENV_EXAMPLE.read_text(encoding="utf-8")
     env_names = [env for _field, (env, _parse) in ENV_FIELD_SPEC.items()]
-    env_names += ["LEANCHAT_DATA_DIR", "LEANCHAT_SECRET", "LEANCHAT_REGISTRY_PATH", "LEANCHAT_USERS_DIR"]
+    env_names += ["LEANCHAT_DATA_DIR", "LEANCHAT_SECRET", "LEANCHAT_USERS_DIR"]
     for name in env_names:
         assert re.search(rf"^#?\s*{re.escape(name)}=", raw, flags=re.MULTILINE), f"{name} fehlt in env-example"

@@ -1,14 +1,10 @@
 """Einzige Stelle mit Zugriff auf die SQLite-Datenbanken.
 
-Zwei Daten:
-
-- **User Registry** (``<data_dir>/user_registry.db``): Login-Credentials
-  aller User; wird von der externen ``user_registry``-Bibliothek verwaltet
-  (siehe app/auth.py) und liegt bewusst getrennt von den App-Daten.
-- **Pro-User-Datenbank** (``<data_dir>/users/<uid>.db.enc``): Sessions,
-  Messages, ``user_settings``, ``session_settings`` und ``llm_models`` (Schema: ``schema.sql``), verschluesselt
-  mit einem Schluessel, der aus dem Server-Secret und der E-Mail abgeleitet
-  wird (``app/auth.py:user_identity``) - es gibt keine lokale User-Tabelle.
+Die verschluesselte Single-User-Datenbank (``<data_dir>/users/<uid>.db.enc``):
+Sessions, Messages, ``user_settings``, ``session_settings`` und ``llm_models``
+(Schema: ``schema.sql``), verschluesselt mit einem Schluessel, der aus dem
+Server-Secret abgeleitet wird (``app/identity.py:single_user_identity``) -
+es gibt keine lokale User-Tabelle und keine Login-Credentials.
 
 Zum Zugriff auf eine per-user DB wird die jeweilige Datei entschluesselt,
 in eine In-Memory-Datenbank geladen und nach dem Schreiben wieder
@@ -81,11 +77,10 @@ def _row_to_llm_model(row: sqlite3.Row) -> LlmModelRow:
 
 
 class Database:
-    """Die verschluesselten per-user Datenbanken.
+    """Die verschluesselte Single-User-Datenbank.
 
-    Die Login-Credentials liegen nicht hier, sondern in der externen User
-    Registry (app/auth.py); die User-Identitaet (uid + Schluessel der
-    per-user DB) wird aus Server-Secret und E-Mail abgeleitet.
+    Die User-Identitaet (uid + Schluessel der DB) wird aus dem Server-Secret
+    abgeleitet (app/identity.py).
     """
 
     def __init__(
@@ -101,7 +96,7 @@ class Database:
         self._locks: weakref.WeakValueDictionary[str, _UserLock] = weakref.WeakValueDictionary()
 
     def _lock_for(self, user: UserIdentity) -> _UserLock:
-        """Pro-User-Sperre: gleichzeitige Zugriffe verschiedener User blockieren sich nicht."""
+        """Sperre auf DB-Datei-Ebene (gleichzeitige Zugriffe blockieren sich nicht)."""
         key = str(self._db_path(user))
         with self._locks_guard:
             entry = self._locks.get(key)

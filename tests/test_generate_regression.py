@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.services.chat import MessageService
 from app.services.memory_store import InMemoryUserStore
 
@@ -25,7 +25,7 @@ BASE = "http://llm.test/v1"
 
 @pytest.fixture()
 def user():
-    return user_identity(SECRET, EMAIL)
+    return single_user_identity(SECRET)
 
 
 @pytest.fixture()

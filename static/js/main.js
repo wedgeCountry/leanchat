@@ -2,7 +2,6 @@ import { api } from "./api.js";
 import { state, activeSession, normalizeMessages, setActiveId } from "./state.js";
 import { $ } from "./util.js";
 import { initViewHistory, pushView, replaceView, sessionIdFromPath } from "./visits.js";
-import { goToLogin } from "./auth.js";
 import { loadSessions, renderSessions, newSession } from "./sessions.js";
 import { abortStream, initBubbleMenu, initBubbleSelectAll, initEditOverlay, pollOnce, renderChatView, renderHeader, send, setStreamingUI, syncAllBubbleTts } from "./chat.js";
 import { isToolbarMinimal } from "./visibility.js";
@@ -19,13 +18,6 @@ import { initViewportSync } from "./viewport.js";
 import { setSideHidden, initSidePanelHistory } from "./sidePanel.js";
 import { saveDraft, syncDraftInput } from "./drafts.js";
 import { applyEmbedMode } from "./embed.js";
-
-let autoLoginEnabled = false;
-
-function applyAutoLoginUI() {
-  if (!autoLoginEnabled) return;
-  document.documentElement.classList.add("auto-login");
-}
 
 export function isMobileInput() {
   return (
@@ -77,29 +69,6 @@ async function bootstrap() {
   if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)
     document.documentElement.classList.add("dark");
   
-  // einmalig ermitteln; applyAutoLoginUI wendet das Ergebnis an
-  try {
-    const config = await api.get("/auth/config");
-    autoLoginEnabled = config.auto_login || false;
-  } catch {
-    // If config endpoint fails, continue with normal flow
-  }
-  applyAutoLoginUI();
-
-  try {
-    await api.get("/auth/me");
-  } catch (err) {
-    // Only redirect to the auth page if auto-login is not enabled
-    if (!autoLoginEnabled) {
-      goToLogin();
-      return;
-    }
-    // If auto-login is enabled but /auth/me still fails, something is wrong
-    // Try to reload the page
-    console.error("Auto-login enabled but /auth/me failed:", err);
-    location.reload();
-    return;
-  }
   await loadSettings();
   await loadModels();
   await refreshSpeechAvailability();
@@ -145,19 +114,6 @@ function initEvents() {
   $("llmSettingsBtn").onclick = () => {
     $("burgerMenu").classList.remove("open");
     openSettings("llm");
-  };
-  $("changePwBtn").onclick = () => {
-    $("burgerMenu").classList.remove("open");
-    window.location.href = "/auth/change-password";
-  };
-  $("logoutBtn").onclick = async () => {
-    $("burgerMenu").classList.remove("open");
-    await api.post("/auth/logout", {}).catch(() => {});
-    state.sessions = [];
-    state.activeId = null;
-    sessionStorage.removeItem("leanchat.active");
-    document.documentElement.classList.remove("dark");
-    goToLogin();
   };
   $("abortBtnSide").onclick = abortStream;
   $("sendBtn").onclick = () => send();
@@ -232,7 +188,6 @@ function initEvents() {
     pushView();
   });
   initViewHistory();
-  document.addEventListener("leanchat:unauthorized", () => goToLogin());
   // Zurueck aus dem Hintergrund: Server-Stand sofort abrufen, damit eine
   // laufende Generierung (Progress-Bar, neue Bubbles) direkt sichtbar ist.
   const resync = () => {

@@ -5,11 +5,6 @@ import logging
 from app.routers import log as log_router
 
 
-def test_post_client_log_requires_auth(client):
-    res = client.post("/api/log", json={"level": "error", "message": "TypeError: boom"})
-    assert res.status_code == 401
-
-
 def test_post_client_log_ok(client, auth_headers):
     res = client.post("/api/log", json={"level": "error", "message": "TypeError: boom"}, headers=auth_headers)
     assert res.status_code == 200
