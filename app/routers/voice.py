@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket
 from fastapi.responses import Response
 
 from ..config import AppConfig
-from ..deps import get_config, get_current_user
+from ..deps import get_config, get_current_user, get_current_user_ws
 from ..models import VoiceTTSRequest
 from ..services.files import read_upload_capped
 from ..types import UserIdentity
 from ..services.voice import (
+    VoiceServiceUnavailable,
     check_voice_service,
+    stream_stt,
     synthesize_speech,
     transcribe_speech,
 )
@@ -55,3 +58,25 @@ async def voice_tts(
 ) -> Response:
     content, content_type = await synthesize_speech(config.voice_base, req.text, req.language, req.voice)
     return Response(content=content, media_type=content_type)
+
+
+@router.websocket("/stt/stream")
+async def voice_stt_stream(ws: WebSocket, language: str | None = None) -> None:
+    """WS-Proxy zu /v1/stt/stream des Voice-Companions: Streaming-STT mit
+    partial/final-Events, damit der Composer live mitgeschrieben wird."""
+    try:
+        get_current_user_ws(ws)
+    except HTTPException:
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    config: AppConfig = ws.app.state.config
+    try:
+        await stream_stt(config.voice_base, ws, language)
+    except VoiceServiceUnavailable:
+        with contextlib.suppress(Exception):
+            await ws.send_json({"type": "error", "message": "Sprachdienst nicht verf\u00fcgbar"})
+            await ws.close(code=1011)
+    finally:
+        with contextlib.suppress(Exception):
+            await ws.close()

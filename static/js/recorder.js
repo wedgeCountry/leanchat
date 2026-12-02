@@ -1,5 +1,5 @@
 import { $, spliceAtCursor } from "./util.js";
-import { transcribeAudio, encodeWav, VOICE_UNAVAILABLE_MSG } from "./voice.js";
+import { transcribeAudio, encodeWav, joinTranscript, openSttStream, Pcm16Streamer, VOICE_UNAVAILABLE_MSG } from "./voice.js";
 import {
   effectiveModeFor,
   controlsVisible,
@@ -92,8 +92,57 @@ async function startWavRecorder(input) {
   gain.gain.value = 0;
   const chunks = [];
   let stopped = false;
+  // Streaming-STT: partial/final-Events zeichnen live in den Composer (Basis + Cursor
+  // wie beim System-Modus, damit der Text an der Cursor-Position landet)
+  const base = input.value;
+  const cursor = input.selectionStart ?? base.length;
+  let finalText = "";
+  let partialText = "";
+  let rendered = false;
+  let stt = null;
+  let streamer = null;
+  let streamBroken = false;
+  const pending = [];
+  const render = (text) => {
+    const r = spliceAtCursor(base, cursor, cursor, text);
+    input.value = r.value;
+    input.setSelectionRange(r.cursor, r.cursor);
+    input.dispatchEvent(new Event("input"));
+  };
+  try {
+    streamer = new Pcm16Streamer(sampleRate, 16000, 100);
+    stt = openSttStream({
+      onEvent: (ev) => {
+        if (ev.type === "partial") partialText = ev.text || "";
+        else if (ev.type === "final") {
+          finalText = joinTranscript(finalText, ev.text);
+          partialText = "";
+        } else return;
+        const text = joinTranscript(finalText, partialText);
+        if (!text) return;
+        rendered = true;
+        render(text);
+      },
+      onError: () => {
+        streamBroken = true;
+      },
+    });
+  } catch {
+    streamBroken = true;
+  }
   proc.onaudioprocess = (e) => {
-    if (!stopped) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    if (stopped) return;
+    const data = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(data);
+    if (!streamer) return;
+    const pcm = streamer.push(data);
+    if (!pcm) return;
+    if (stt?.open) {
+      for (const p of pending.splice(0)) stt.send(p);
+      stt.send(pcm);
+    } else if (stt && !streamBroken) {
+      pending.push(pcm); // bis der Socket offen ist puffern
+    }
   };
   src.connect(proc);
   proc.connect(gain);
@@ -109,8 +158,29 @@ async function startWavRecorder(input) {
       } catch {}
       stream.getTracks().forEach((t) => t.stop());
       await ctx.close().catch(() => {});
+      if (discard) {
+        stt?.close();
+        return;
+      }
       const n = chunks.reduce((a, c) => a + c.length, 0);
-      if (!n) return;
+      if (!n) {
+        stt?.close();
+        return;
+      }
+      if (stt && !streamBroken) {
+        try {
+          const rest = streamer.flush();
+          if (rest) stt.send(rest);
+          stt.end();
+          await stt.waitDone(10000);
+        } catch {}
+        stt.close();
+        if (finalText) render(finalText);
+        input.focus();
+        return;
+      }
+      // Fallback ohne Streaming: komplette Aufnahme als WAV posten
+      stt?.close();
       const samples = new Float32Array(n);
       let off = 0;
       for (const c of chunks) {
@@ -119,7 +189,10 @@ async function startWavRecorder(input) {
       }
       try {
         const text = await transcribeAudio(encodeWav(samples, sampleRate));
-        if (text) insertAtCursor(input, text);
+        if (text) {
+          if (rendered) render(text); // bereits gestreamter (Teil-)Text ersetzen
+          else insertAtCursor(input, text);
+        }
         input.focus();
       } catch (err) {
         await showError(err.message || "Spracheingabe fehlgeschlagen.");

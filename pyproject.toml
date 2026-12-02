@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.9",  # API-Models (app/models.py) + AppConfig-Validierung (app/config.py)
     "uvicorn>=0.30",
     "httpx>=0.27",
+    "websockets>=13",  # WS-Client fuer den Proxy /api/voice/stt/stream -> /v1/stt/stream
     "python-multipart>=0.0.9",  # Multipart-Uploads (POST /api/sessions/{id}/attachments)
     "cryptography>=42",
     # user_registry (Login/Registrierung) und trixie_ai (LlmContext fuer die Chat-History)

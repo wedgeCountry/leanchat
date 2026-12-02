@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import HTTPException, Request
+from typing import cast
+
+from fastapi import HTTPException, Request, WebSocket
 
 from user_registry.web.security import read_session
 
@@ -26,10 +28,11 @@ def get_message_service(request: Request) -> MessageService:
     return service
 
 
-def get_session_email(request: Request) -> str | None:
+def get_session_email(request: Request | WebSocket) -> str | None:
     """E-Mail der gueltigen Session (inkl. Auto-Login-Testmodus) oder None."""
     registry = request.app.state.registry
-    email: str | None = read_session(request, request.app.state.auth_config, request.app.state.auth_serializer)
+    # read_session liest nur request.cookies - ein WebSocket liefert ebenfalls Cookies
+    email: str | None = read_session(cast("Request", request), request.app.state.auth_config, request.app.state.auth_serializer)
 
     # Auto-login mode: serve the default test user if no valid session
     if (not email or not registry.user_exists(email)) and request.app.state.config.auto_login:
@@ -42,9 +45,18 @@ def get_session_email(request: Request) -> str | None:
     return email
 
 
-def get_current_user(request: Request) -> UserIdentity:
+def _current_user(request: Request | WebSocket) -> UserIdentity:
     email = get_session_email(request)
     if email is None:
         raise HTTPException(status_code=401, detail="Nicht authentifiziert")
     secret: str = request.app.state.config.secret
     return user_identity(secret, email)
+
+
+def get_current_user(request: Request) -> UserIdentity:
+    return _current_user(request)
+
+
+def get_current_user_ws(ws: WebSocket) -> UserIdentity:
+    """Wie get_current_user, aber fuer WebSocket-Routen (gleicher Session-Cookie)."""
+    return _current_user(ws)
