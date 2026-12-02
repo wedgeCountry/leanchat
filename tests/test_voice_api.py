@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
 
 import httpx
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from app.services.voice import stt_stream_uri
 
 RealAsyncClient = httpx.AsyncClient
 
@@ -153,3 +159,88 @@ def test_voice_endpoints_require_auth(client):
     assert res.status_code == 401
     res = client.post("/api/voice/stt", files={"file": ("a.wav", WAV_BYTES, "audio/wav")})
     assert res.status_code == 401
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect("/api/voice/stt/stream"):
+            pass
+    assert exc.value.code == 4401
+
+
+def test_stt_stream_uri_scheme_and_language():
+    assert stt_stream_uri("http://127.0.0.1:8001") == "ws://127.0.0.1:8001/v1/stt/stream"
+    assert stt_stream_uri("https://voice.example/", "de") == "wss://voice.example/v1/stt/stream?language=de"
+
+
+class _FakeUpstream:
+    """Ersatz fuer die websockets-Clientverbindung zum Voice-Companion."""
+
+    def __init__(self, messages):
+        self._messages = messages
+        self.sent = []
+        self.closed = False
+        self._end_seen = asyncio.Event()
+
+    async def send(self, data):
+        self.sent.append(data)
+        if isinstance(data, str):
+            try:
+                if json.loads(data).get("type") == "end":
+                    self._end_seen.set()
+            except json.JSONDecodeError:
+                pass
+
+    async def close(self):
+        self.closed = True
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        for message in self._messages:
+            # done erst liefern, wenn das end-Kontrollframe angekommen ist
+            if isinstance(message, str) and json.loads(message).get("type") == "done":
+                await self._end_seen.wait()
+            yield message
+
+
+def _fake_connect(seen, messages):
+    @asynccontextmanager
+    async def factory(uri, **kwargs):
+        seen["uri"] = uri
+        upstream = _FakeUpstream(messages)
+        seen["upstream"] = upstream
+        yield upstream
+
+    return factory
+
+
+def test_voice_stt_stream_proxies_bidirectional(client, auth_headers, monkeypatch):
+    seen = {}
+    messages = [
+        json.dumps({"type": "partial", "text": "Hal", "language": "de"}),
+        json.dumps({"type": "final", "text": "Hallo Welt", "language": "de"}),
+        json.dumps({"type": "done"}),
+    ]
+    monkeypatch.setattr("app.services.voice.ws_connect", _fake_connect(seen, messages))
+    with client.websocket_connect("/api/voice/stt/stream?language=de") as ws:
+        ws.send_bytes(b"\x01\x00" * 320)
+        ws.send_text('{"type": "end"}')
+        events = [ws.receive_json() for _ in range(3)]
+    assert [e["type"] for e in events] == ["partial", "final", "done"]
+    assert events[1]["text"] == "Hallo Welt"
+    assert seen["uri"] == "ws://127.0.0.1:8001/v1/stt/stream?language=de"
+    assert b"\x01\x00" * 320 in seen["upstream"].sent
+    assert '{"type": "end"}' in seen["upstream"].sent
+
+
+def test_voice_stt_stream_upstream_unavailable_sends_error(client, auth_headers, monkeypatch):
+    def failing_connect(uri, **kwargs):
+        raise OSError("Connection refused")
+
+    monkeypatch.setattr("app.services.voice.ws_connect", failing_connect)
+    with client.websocket_connect("/api/voice/stt/stream") as ws:
+        event = ws.receive_json()
+        assert event["type"] == "error"
+        assert "nicht verf\u00fcgbar" in event["message"]
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+    assert exc.value.code == 1011
