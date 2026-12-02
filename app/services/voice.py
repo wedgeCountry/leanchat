@@ -1,4 +1,4 @@
-"""Client fuer den Voice-Companion-Server (vendored Wheel voice_companion).
+"""Client fuer den externen Voice-Companion-Server (STT/TTS).
 
 Der Voice-Companion stellt /health, POST /v1/stt (WAV-Datei -> Text),
 POST /v1/tts (Text -> WAV) und WS /v1/stt/stream (Streaming-STT mit

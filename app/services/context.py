@@ -1,6 +1,6 @@
 """LLM-Kontext (Chat-History) aus den Session-Nachrichten aufbauen.
 
-Nutzt ``LlmContext`` (vendored Wheel): System-Prompt zuerst,
+Nutzt ``app.models.LlmContext``: System-Prompt zuerst,
 dann die Nachrichten in Reihenfolge. Toolcalls werden als ``assistant``-Message
 mit ``tool_calls`` uebersetzt, Tool-Ergebnisse als gepaarte ``tool``-Message -
 damit kann das Modell Tool-Calls von normalem Text unterscheiden.

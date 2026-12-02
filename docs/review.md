@@ -61,8 +61,6 @@ LeanChat is a lean chat UI for OpenAI-compatible endpoints:
 
 - `tests/` is not under `mypy --strict` (fixtures/helpers are untyped by style);
   mypy covers `app/`, `scripts/` and the root `main.py`.
-- The vendored wheels (`trixie_ai`, `voice_companion`) ship no
-  `py.typed`; they are `Any` for mypy via per-module overrides.
 - `ChatMessage.content` stays `Any` — it mirrors the LLM wire format (string or
   content-part list).
 
@@ -86,8 +84,7 @@ LeanChat is a lean chat UI for OpenAI-compatible endpoints:
      `ChatAbortRequest.session_id` got length limits; DB rows are re-validated via
      `MessageOut.model_validate(...)` on the way out.
 4. **mypy in CI + docs**: `[tool.mypy]` strict config in `pyproject.toml`
-   (`files = ["app", "scripts", "main.py"]`, overrides for the untyped vendored
-   wheels), `mypy` added to the dev extras, new CI job `typecheck`, testing
+   (`files = ["app", "scripts", "main.py"]`,    wheels), `mypy` added to the dev extras, new CI job `typecheck`, testing
    commands documented in `AGENTS.md`/`README.md`.
 
 ## Verification
