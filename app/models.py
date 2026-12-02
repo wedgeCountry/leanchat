@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
+from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 from .domain import AttachmentRef, Message, Session
 
@@ -162,3 +164,77 @@ class VoiceTTSRequest(BaseModel):
     text: str = Field(max_length=5000)
     voice: str | None = None
     language: Literal["en", "de"] | None = None
+
+
+class LlmContext(BaseModel):
+    """Conversation state. Serialized to JSON with the historical wire keys
+    (``history`` for ``messages``) so .NET and older artifacts stay compatible."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    system_prompt: list[str] = Field(default_factory=list)
+    messages: list[dict[str, Any]] = Field(default_factory=list, alias="history")
+    files: list[str] = Field(default_factory=list)
+    include_time: bool = False
+
+    @field_validator("system_prompt", mode="before")
+    @classmethod
+    def _coerce_system_prompt(cls, v: Any) -> Any:
+        # accept a legacy single string (as written by older .NET versions)
+        if isinstance(v, str):
+            return [v]
+        return v
+
+    def add_message(self, role: str, content: str) -> None:
+        self.messages.append({"role": role, "content": content})
+
+    def add_system_prompt(self, prompt: str) -> None:
+        self.system_prompt += [prompt]
+
+    def add_file(self, file_path: str) -> None:
+        if not os.path.isfile(file_path):
+            raise FileNotFoundError(f"File '{file_path}' not found")
+        if file_path not in self.files:
+            self.files.append(file_path)
+
+    def remove_file(self, file_path: str) -> None:
+        if file_path in self.files:
+            self.files.remove(file_path)
+
+    def to_json(self) -> str:
+        return self.model_dump_json(indent=2, by_alias=True)
+
+    @classmethod
+    def from_json(cls, data: str | bytes) -> "LlmContext":
+        return cls.model_validate_json(data)
+
+    def compile(self, reasoning: bool = False) -> list[dict[str, Any]]:
+
+        full_context: list[dict[str, Any]] = []
+
+        full_context += [{"role": "system", "content": sp} for sp in self.system_prompt]
+
+        if self.include_time:
+            full_context.append({"role": "system", "content": f"The current time is {datetime.now()}"})
+
+        if reasoning:
+            full_context.append({
+            "role": "system",
+            "content": "<|think|>"
+        })
+
+        for file in self.files:
+            with open(file) as f:
+                file_content = f.readlines()
+
+            full_context.append({
+                "role": "system",
+                "content": """Content of the '%s': ´´´file
+                %s
+                ´´´
+                """ % (file, file_content)
+            })
+
+        full_context += self.messages
+
+        return full_context
