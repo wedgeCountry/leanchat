@@ -7,8 +7,10 @@ verschlüsselte per-user SQLite-Dateien, statisches ES-Module-Frontend ohne Buil
 
 ## Wichtige Dokumente
 
-- [README.md](README.md) — Architektur, Features, Speicherlayout
+- [README.md](README.md) — Projekt, Einrichtung & Nutzung (menschenlesbar)
 - [SPEC.md](SPEC.md) — fachliche Spezifikation
+- [docs/architecture.md](docs/architecture.md) — Architektur, Speicherlayout, Konfiguration/Security, Tests
+- [docs/features.md](docs/features.md) — detaillierte Feature-Dokumentation
 - [docs/rootless_install.md](docs/rootless_install.md) — Playwright/Chromium rootless installieren und die e2e-GUI-Tests (`pytest -m e2e tests/e2e`) ohne root ausführen
 - [docs/e2e_real_llm.md](docs/e2e_real_llm.md) — denselben User-Journey-e2e-Test manuell gegen ein echtes LLM laufen lassen (Opt-in via `LEANCHAT_E2E_REAL_LLM=1`, nie automatisch)
 
