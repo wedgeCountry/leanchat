@@ -27,7 +27,7 @@ app/                  FastAPI backend (uvicorn)
                       (SqliteUserStore = verschluesselte per-user SQLite-Dateien, kapselt asyncio.to_thread)
   services/memory_store.py  InMemoryUserStore (Test-Double)
   services/llm.py     LLM-Client (LlmClient: stream_completion mit Abort-Race, check_llm_connection)
-  services/context.py LLM-Kontext aus der Session-DB via trixie_ai.LlmContext (vendored Wheel,
+  services/context.py LLM-Kontext aus der Session-DB via app.models.LlmContext (vendored Wheel,
                       inkl. Tool-Calls als assistant/tool-Messages)
   services/sse.py     SSE-Parsing/-Serialisierung (parse_sse_data, parse_sse_buffer, SseParser, sse_event); der LLM-Stream wird nicht gefiltert, alle Bloecke werden persistiert (Anzeige-Settings wirken clientseitig)
   services/ssrf.py    LlmUrlValidator / validate_llm_base_url (SSRF-Schutz fuer user-gesteuerte LLM-URLs)
