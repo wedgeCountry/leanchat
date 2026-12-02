@@ -1,10 +1,10 @@
-"""Integrations-Tests: Verschluesselung at rest der per-user Datenbanken.
+"""Integrations-Tests: Verschluesselung at rest der Single-User-Datenbank.
 
-Die per-user DB (<users_dir>/<uid>.db.enc) darf ausschliesslich als Fernet-Token auf
+Die DB (<users_dir>/<uid>.db.enc) darf ausschliesslich als Fernet-Token auf
 der Platte liegen: kein Klartext (Session-Namen, Nachrichten, API-Key, Attachment-Inhalt)
-darf in den Rohbytes auffindbar sein, und Entschluesseln darf nur mit dem aus Server-Secret
-+ E-Mail abgeleiteten Schluessel (app/auth.py:user_identity) gelingen. Damit schuetzt
-diese Suite die Persistenzschicht, waehrend die e2e-Tests nur noch die API pruefen.
+darf in den Rohbytes auffindbar sein, und Entschluesseln darf nur mit dem aus dem
+Server-Secret abgeleiteten Schluessel (app/identity.py:single_user_identity) gelingen.
+Damit schuetzt diese Suite die Persistenzschicht, waehrend die e2e-Tests nur noch die API pruefen.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import stat
 
-from app.auth import user_identity
+from app.identity import SINGLE_USER_EMAIL, single_user_identity
 from app.config import load_config
 from app.db import crypto
 
@@ -43,29 +43,29 @@ def _seed_user_data(client, auth_headers) -> str:
     return sid
 
 
-def _db_file(config, email: str):
-    uid = user_identity(config.secret, email)["uid"]
+def _db_file(config):
+    uid = single_user_identity(config.secret)["uid"]
     return config.users_dir / f"{uid}.db.enc"
 
 
-def test_per_user_db_is_fernet_token_without_plaintext(client, auth_headers, config):
+def test_db_is_fernet_token_without_plaintext(client, auth_headers, config):
     _seed_user_data(client, auth_headers)
-    raw = _db_file(config, "alice@example.com").read_bytes()
+    raw = _db_file(config).read_bytes()
     # Fernet-Tokens beginnen mit Version-Byte 0x80 -> base64 "gAAAAA"
     assert raw.startswith(b"gAAAAA"), "Datei muss ein Fernet-Token sein"
-    for secret in (SECRET_SESSION, SECRET_MESSAGE, SECRET_API_KEY, SECRET_ATTACHMENT, "alice@example.com"):
+    for secret in (SECRET_SESSION, SECRET_MESSAGE, SECRET_API_KEY, SECRET_ATTACHMENT, SINGLE_USER_EMAIL):
         assert secret.encode() not in raw, f"Klartext im DB-File: {secret!r}"
         # auch base64-kodierte Formen (z. B. Data-URLs von Bildern) duerfen nicht vorkommen
         assert base64.b64encode(secret.encode()) not in raw
         assert base64.urlsafe_b64encode(secret.encode()) not in raw
 
 
-def test_per_user_db_decryptable_only_with_derived_key(client, auth_headers, config):
+def test_db_decryptable_only_with_derived_key(client, auth_headers, config):
     _seed_user_data(client, auth_headers)
-    token = _db_file(config, "alice@example.com").read_bytes()
+    token = _db_file(config).read_bytes()
 
-    # korrekter Schluessel (Server-Secret + E-Mail) entschluesselt und enthaelt die Daten
-    key = user_identity(config.secret, "alice@example.com")["key"]
+    # korrekter Schluessel (aus Server-Secret abgeleitet) entschluesselt und enthaelt die Daten
+    key = single_user_identity(config.secret)["key"]
     plain = crypto.decrypt(crypto.normalize_key(key), token)
     assert plain.startswith(b"SQLite format 3")
     assert SECRET_MESSAGE.encode() in plain
@@ -74,39 +74,16 @@ def test_per_user_db_decryptable_only_with_derived_key(client, auth_headers, con
     assert SECRET_ATTACHMENT.encode() in plain
 
     # falsches Server-Secret -> anderer Schluessel -> Entschluesselung schlaegt fehl
-    wrong_secret = user_identity("anderes-secret", "alice@example.com")["key"]
+    wrong_secret = single_user_identity("anderes-secret")["key"]
     try:
         crypto.decrypt(crypto.normalize_key(wrong_secret), token)
         raise AssertionError("Entschluesselung mit falschem Secret darf nicht gelingen")
     except ValueError:
         pass
 
-    # andere E-Mail -> anderer pro-User-Salt -> anderer Schluessel -> fehlschlag
-    wrong_user = user_identity(config.secret, "mallory@example.com")["key"]
-    try:
-        crypto.decrypt(crypto.normalize_key(wrong_user), token)
-        raise AssertionError("Entschluesselung mit fremdem User-Key darf nicht gelingen")
-    except ValueError:
-        pass
-
-
-def test_per_user_db_files_are_per_user(client, auth_headers, app, config):
-    """Jeder User bekommt eine eigene Datei; fremde Keys oeffnen sie nicht (siehe oben)."""
-    _seed_user_data(client, auth_headers)
-    from tests.conftest import login_client
-
-    with login_client(app, "bob@example.com") as bob_client:
-        res = bob_client.post("/api/sessions", json={"name": "Bobs Session"}, headers={})
-        assert res.status_code == 201, res.text
-    alice_file = _db_file(config, "alice@example.com")
-    bob_file = _db_file(config, "bob@example.com")
-    assert alice_file.exists() and bob_file.exists()
-    assert alice_file != bob_file
-    assert alice_file.read_bytes() != bob_file.read_bytes()
-
 
 def test_server_secret_file_is_created_with_0600(tmp_path, monkeypatch):
-    """Das Server-Secret (.secret, Quelle aller per-user Schluessel) darf nicht
+    """Das Server-Secret (.secret, Quelle des DB-Schluessels) darf nicht
     world-readable sein und landet nie in der persistierten app_config.json."""
     monkeypatch.delenv("LEANCHAT_SECRET", raising=False)
     monkeypatch.setenv("LEANCHAT_DATA_DIR", str(tmp_path / "data"))

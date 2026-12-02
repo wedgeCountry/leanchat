@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 
 class UserIdentity(TypedDict):
-    """Aus Server-Secret + E-Mail abgeleitete lokale User-Identitaet (app/auth.py:user_identity)."""
+    """Aus dem Server-Secret abgeleitete lokale Single-User-Identitaet (app/identity.py:single_user_identity)."""
 
     uid: str
     email: str

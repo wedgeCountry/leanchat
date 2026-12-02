@@ -27,11 +27,11 @@ ueberschreibbar (`LIBS_DIR`, `DEBS_DIR`, `FONTS_CONF`, `ENV_FILE`, ...).
 
 ```bash
 pip install -e ".[dev]"   # installiert u. a. pytest, playwright, fastapi, uvicorn
-pip install vendors/user_registry-*.whl vendors/trixie_ai-*.whl vendors/voice_companion-*.whl
+pip install vendors/trixie_ai-*.whl vendors/voice_companion-*.whl
 python3 -m playwright install chromium   # laedt das Browser-Binary nach ~/.cache/ms-playwright
 ```
 
-Die vendored Wheels (`user_registry`, `trixie_ai`, `voice_companion`) sind nicht auf
+Die vendored Wheels (`trixie_ai`, `voice_companion`) sind nicht auf
 PyPI; `scripts/setup_rootless_e2e.sh` installiert sie ebenfalls (Schritt 0).
 
 ## 2. System-Bibliotheken ohne root laden

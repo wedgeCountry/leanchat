@@ -15,11 +15,10 @@ dependencies = [
     "websockets>=13",  # WS-Client fuer den Proxy /api/voice/stt/stream -> /v1/stt/stream
     "python-multipart>=0.0.9",  # Multipart-Uploads (POST /api/sessions/{id}/attachments)
     "cryptography>=42",
-    # user_registry (Login/Registrierung) und trixie_ai (LlmContext fuer die Chat-History)
-    # werden als vendored Wheels installiert:
-    #   pip install ./vendors/user_registry-0.1.0-py3-none-any.whl ./vendors/trixie_ai-0.1.0-py3-none-any.whl
-    "argon2-cffi>=23.1",
-    "itsdangerous>=2.1",
+    # trixie_ai (LlmContext fuer die Chat-History) und voice_companion werden als
+    # vendored Wheels installiert:
+    #   pip install ./vendors/trixie_ai-0.1.0-py3-none-any.whl ./vendors/voice_companion-0.1.0-py3-none-any.whl
+    "argon2-cffi>=23.1",  # Schluessel-Ableitung der verschluesselten Single-User-DB
 ]
 
 [project.optional-dependencies]
@@ -50,7 +49,7 @@ pretty = true
 
 [[tool.mypy.overrides]]
 # vendored Wheels ohne py.typed-Marker
-module = ["user_registry.*", "trixie_ai.*", "voice_companion.*"]
+module = ["trixie_ai.*", "voice_companion.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

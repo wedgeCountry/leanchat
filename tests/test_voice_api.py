@@ -153,18 +153,6 @@ def test_voice_stt_rejects_oversize_upload_413(client, auth_headers, app):
     assert res.status_code == 413
 
 
-def test_voice_endpoints_require_auth(client):
-    assert client.get("/api/voice/status").status_code == 401
-    res = client.post("/api/voice/tts", json={"text": "x"})
-    assert res.status_code == 401
-    res = client.post("/api/voice/stt", files={"file": ("a.wav", WAV_BYTES, "audio/wav")})
-    assert res.status_code == 401
-    with pytest.raises(WebSocketDisconnect) as exc:
-        with client.websocket_connect("/api/voice/stt/stream"):
-            pass
-    assert exc.value.code == 4401
-
-
 def test_stt_stream_uri_scheme_and_language():
     assert stt_stream_uri("http://127.0.0.1:8001") == "ws://127.0.0.1:8001/v1/stt/stream"
     assert stt_stream_uri("https://voice.example/", "de") == "wss://voice.example/v1/stt/stream?language=de"

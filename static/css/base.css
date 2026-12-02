@@ -10,14 +10,12 @@ input,textarea{font:inherit;color:inherit}
 .u-hidden{display:none!important}
 
 /* Header */
-html.auto-login #logoutBtn,html.auto-login #changePwBtn{display:none}
 #header{height:46px;display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--panel);border-bottom:1px solid var(--border);position:relative;z-index:30}
 #header .title{flex:1;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #burgerWrap{position:relative}
 #burgerMenu{position:absolute;right:0;top:100%;margin-top:6px;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);min-width:170px;display:none;z-index:50;padding:4px}
 #burgerMenu.open{display:block}
 #burgerMenu button{width:100%;justify-content:flex-start;gap:10px;padding:9px 10px;font-size:14px;border-radius:8px}
-#burgerMenu .sep{height:1px;background:var(--border);margin:4px 6px}
 
 /* Layout */
 #main{display:flex;flex-direction:column;height:calc(100% - 46px)}

@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-import logging
 import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .auth import init_auth
-from .config import LOOPBACK_HOSTS, AppConfig, bootstrap_env, load_config
+from .config import AppConfig, bootstrap_env, load_config
 from .db.database import Database
-from .deps import get_session_email
-from .routers import auth, chat, log, meta, models, sessions, settings, voice, visits
+from .identity import single_user_identity
+from .routers import chat, log, meta, models, sessions, settings, voice, visits
 from .services.chat import MessageService
 from .services.files import UploadTooLarge
 from .services.store import AttachmentQuotaExceeded, LlmModelNotFound, MessageNotFound, SessionNotFound, SqliteUserStore
@@ -25,24 +23,17 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 bootstrap_env()
 
-logger = logging.getLogger("leanchat")
-
-# /auth-Seiten der user_registry brauchen 'unsafe-inline' (Inline-CSRF-Token)
 CSP_APP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
     "font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 )
-CSP_AUTH = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-)
 
 
 def _framing_allowed(request: Request) -> bool:
     # ?embed=1 erlaubt Framing der App-Seiten (Einbettung per WebView/iframe);
-    # /api/* und /auth/* bleiben immer DENY.
-    if request.url.path.startswith(("/api/", "/auth")):
+    # /api/* bleibt immer DENY.
+    if request.url.path.startswith("/api/"):
         return False
     return "embed" in parse_qs(request.url.query, keep_blank_values=True)
 
@@ -53,25 +44,17 @@ def create_app(
     secret: str | None = None,
 ) -> FastAPI:
     cfg = config or load_config(data_dir=data_dir, secret=secret)
-    if cfg.auto_login:
-        # Auto-Login ist ein Test-Hilfsmodus und darf nie auf einem oeffentlich
-        # erreichbaren Host laufen.
-        if cfg.host not in LOOPBACK_HOSTS:
-            raise RuntimeError(
-                "LEANCHAT_AUTO_LOGIN=1 ist nur mit Loopback-Host (127.0.0.1/localhost) erlaubt - nie in Produktion"
-            )
-        logger.warning("LEANCHAT_AUTO_LOGIN ist aktiv - nur fuer Test-/Entwicklungsinstanzen verwenden!")
     cfg.save()
     app = FastAPI(title="LeanChat")
     app.state.config = cfg
+    app.state.user = single_user_identity(cfg.secret)
     app.state.db = Database(cfg.data_dir, cfg.users_dir)
     app.state.store = SqliteUserStore(app.state.db)
     app.state.message_service = MessageService(app.state.store, hot_ttl_s=cfg.hot_session_ttl_s)
-    init_auth(app, cfg)
     app.state.visit_stacks = VisitStackStore(cfg.visit_stack_size)
     app.add_middleware(
         VisitStackMiddleware,
-        non_page_prefixes=("/auth", "/api", "/static", "/css", "/js", "/partials"),
+        non_page_prefixes=("/api", "/static", "/css", "/js", "/partials"),
     )
 
     # Domain-Exceptions zentral an der HTTP-Grenze mappen: Router und Services
@@ -132,19 +115,17 @@ def create_app(
             response.headers["Content-Security-Policy"] = CSP_APP.replace("frame-ancestors 'none'", "frame-ancestors *")
         else:
             response.headers.setdefault("X-Frame-Options", "DENY")
-            # ueberschreibt die CSP der user_registry (frame-ancestors 'none') bewusst
-            response.headers["Content-Security-Policy"] = CSP_AUTH if request.url.path.startswith("/auth") else CSP_APP
+            response.headers["Content-Security-Policy"] = CSP_APP
         if not request.url.path.startswith("/api/"):
-            # Statische ES-Module und Auth-Seiten (CSRF-Token inline) duerfen nie aus
-            # dem Heuristik-Cache bedient werden: nach einem Deploy muss der Browser
-            # revalidieren, sonst mischt er alte/neue Module und das Linken des
-            # Modul-Graphen schlaegt fehl (App startet nicht mehr).
+            # Statische ES-Module duerfen nie aus dem Heuristik-Cache bedient
+            # werden: nach einem Deploy muss der Browser revalidieren, sonst
+            # mischt er alte/neue Module und das Linken des Modul-Graphen
+            # schlaegt fehl (App startet nicht mehr).
             response.headers.setdefault("Cache-Control", "no-cache")
         if cfg.ssl_certfile:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
 
-    app.include_router(auth.router)
     app.include_router(sessions.router)
     app.include_router(settings.router)
     app.include_router(models.router)
@@ -155,20 +136,16 @@ def create_app(
     app.include_router(visits.router)
 
     @app.get("/", include_in_schema=False)
-    def root(request: Request) -> Response:
-        if get_session_email(request) is None:
-            return RedirectResponse("/auth/login", status_code=303)
+    def root() -> Response:
         return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/s/{sid:path}", include_in_schema=False)
-    def session_page(request: Request, sid: str) -> Response:
+    def session_page(sid: str) -> Response:
         # SPA-Route: In-App-View einer Session als eigener Pfad (vor dem Static-Mount),
         # damit die Session-ID in der Browser-URL steht und serverseitig im Visit-Stack
         # landet. {sid:path} + immer index.html: auch ungueltige/leer IDs sollen per
         # Refresh die App laden ({"detail":"Not Found"}), nicht 404 — der Client faellt
         # auf die gespeicherte aktive Session zurueck.
-        if get_session_email(request) is None:
-            return RedirectResponse("/auth/login", status_code=303)
         return FileResponse(STATIC_DIR / "index.html")
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

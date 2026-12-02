@@ -20,10 +20,6 @@ async function request(path, { method = "GET", body, signal } = {}) {
     body: body !== undefined ? (isForm ? body : JSON.stringify(body)) : undefined,
     signal,
   });
-  if (res.status === 401) {
-    document.dispatchEvent(new CustomEvent("leanchat:unauthorized"));
-    throw new Error("Nicht authentifiziert");
-  }
   if (!res.ok) {
     const err = new Error(await parseErrorResponse(res));
     err.status = res.status;
@@ -43,7 +39,6 @@ export const api = {
 };
 
 // SSE-Stream der Service-Layer (Live-Chunks aus dem In-Memory-State des MessageService).
-// Das Session-Cookie wird same-origin automatisch mitgesendet.
 export function openStream(path) {
   return new EventSource("/api" + path);
 }

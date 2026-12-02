@@ -11,7 +11,7 @@ import asyncio
 
 import pytest
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.db import database as dbq
 from app.db.database import Database
 from app.services.sse import parse_sse_buffer
@@ -24,7 +24,7 @@ EMAIL = "gen@example.com"
 
 @pytest.fixture()
 def user():
-    return user_identity(SECRET, EMAIL)
+    return single_user_identity(SECRET)
 
 
 @pytest.fixture()
@@ -94,13 +94,12 @@ def test_request_abort_sets_registered_event(svc, user):
 
 
 def test_abort_key_is_scoped_per_user(svc, user):
-    other = user_identity(SECRET, "other@example.com")
+    # Single-User-Modus: gleiche Identity, aber andere Session-ID darf nicht mit-abgebrochen werden
     state = _SessionState([])
     state.generation = asyncio.Event()
     svc._sessions[svc._key(user, "sid-3")] = state
     try:
-        # dieselbe Session-ID eines anderen Users darf nicht mit-abgebrochen werden
-        assert svc.request_abort(other, "sid-3") is False
+        assert svc.request_abort(user, "sid-andere") is False
     finally:
         svc._sessions.pop(svc._key(user, "sid-3"), None)
 

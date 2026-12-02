@@ -91,11 +91,11 @@ def test_boolean_display_settings_roundtrip(client, auth_headers):
 def test_legacy_user_setting_keys_fall_back_to_default(client, auth_headers, app):
     """Umbenannte alte Schluessel (bubbles_user_*) werden nicht mehr gelesen:
     Default greift (bubbles_checkable default True, bubbles_deletable default False)."""
-    from app.auth import user_identity
+    from app.identity import single_user_identity
     from app.db import database as dbq
 
     db = app.state.db
-    user = user_identity(app.state.config.secret, "alice@example.com")
+    user = single_user_identity(app.state.config.secret)
     with db.user_db(user) as con:
         dbq.q_set_user_setting(con, "bubbles_user_checkable", "0")
         dbq.q_set_user_setting(con, "bubbles_user_deletable", "0")
@@ -127,14 +127,6 @@ def test_speech_mode_rejects_invalid_value(client, auth_headers):
     assert res.status_code == 422
     got = client.get("/api/settings", headers=auth_headers).json()
     assert got["speech_mode"] == "server"
-
-
-def test_settings_require_auth(client):
-    assert client.get("/api/settings").status_code == 401
-    assert client.put("/api/settings", json={}).status_code == 401
-    assert client.get("/api/settings/models").status_code == 401
-    assert client.post("/api/settings/models", json={}).status_code == 401
-    assert client.post("/api/settings/models/test", json={}).status_code == 401
 
 
 def test_frontend_bool_setting_keys_match_backend():

@@ -6,7 +6,6 @@ Alle Selektoren laufen ueber die ``data-testid``-Attribute der UI-Elemente.
 from __future__ import annotations
 
 import json
-import re
 import time
 import urllib.request
 
@@ -17,16 +16,11 @@ from tests.e2e.conftest import REPO_ROOT, SPEECH_STUB
 
 pytestmark = pytest.mark.e2e
 
-USER = {"email": "journey-user@example.com", "password": "Geheim-123"}
 SYSTEM_PROMPT = "Du bist ein hilfsbereiter Assistent (Journey-System-Prompt)."
 
 T = {
     "panel_btn": '[data-testid="panel-btn"]',
     "side_panel": '[data-testid="side-panel"]',
-    "login_email": '[data-testid="login-email"]',
-    "login_password": '[data-testid="login-password"]',
-    "login_submit": '[data-testid="login-submit"]',
-    "login_error": '[data-testid="login-error"]',
     "new_session": '[data-testid="new-session-tile"]',
     "session_tile": '[data-testid^="session-tile-"]',
     "chat": '[data-testid="chat"]',
@@ -34,8 +28,6 @@ T = {
     "send_btn": '[data-testid="send-btn"]',
     "burger_btn": '[data-testid="burger-btn"]',
     "settings_btn": '[data-testid="settings-btn"]',
-    "change_password_btn": '[data-testid="change-password-btn"]',
-    "logout_btn": '[data-testid="logout-btn"]',
     "settings_overlay": '[data-testid="settings-overlay"]',
     "set_show_system": '[data-testid="set-show-system"]',
     "set_show_tool": '[data-testid="set-show-tool"]',
@@ -73,24 +65,9 @@ def _api_detail(api_client, sid):
     return res.json()
 
 
-def _register_client(base_url, email, password):
-    """Registriert einen User ueber die user_registry-API; der Client haelt danach den Session-Cookie."""
-    client = httpx.Client(base_url=base_url, timeout=10)
-    res = client.get("/auth/register")
-    token = re.search(r'window\.CSRF_TOKEN = "([^"]+)"', res.text).group(1)
-    res = client.post(
-        "/auth/api/register",
-        json={
-            "email": email,
-            "password": password,
-            "confirm_password": password,
-            "display_name": email.split("@", 1)[0],
-            "accepted_terms": True,
-        },
-        headers={"X-CSRF-Token": token},
-    )
-    assert res.status_code == 200, res.text
-    return client
+def _api_client(base_url):
+    """HTTP-Client fuer die oeffentliche API (kein Login noetig)."""
+    return httpx.Client(base_url=base_url, timeout=10)
 
 
 def _non_minimal(api_client):
@@ -100,16 +77,9 @@ def _non_minimal(api_client):
     assert res.status_code == 200, res.text
 
 
-def _login(page, base_url, email, password):
-    # Unauthentifizierte Besucher werden auf die user_registry-Login-Seite umgeleitet
+def _login(page, base_url):
+    # Kein Login noetig: die App oeffnet direkt
     page.goto(base_url)
-    page.wait_for_url("**/auth/login")
-    page.wait_for_selector(T["login_email"])
-    page.fill(T["login_email"], email)
-    page.fill(T["login_password"], password)
-    page.click(T["login_submit"])
-    # Nach erfolgreichem Login leitet die Auth-Seite zurueck auf "/"
-    page.wait_for_url(base_url + "/")
     page.wait_for_selector(T["new_session"])
 
 
@@ -160,14 +130,14 @@ def _chat_once(page, text, n, expect, timeout_ms, attach=None):
 
 
 def test_full_user_journey(page, base_url, tmp_path, llm_expect):
-    # Setup: User per API anlegen, System-Prompt-Anzeige serverseitig deaktivieren
+    # Setup: System-Prompt-Anzeige serverseitig deaktivieren
     # (damit er in der Journey "am Anfang versteckt" ist).
-    api_client = _register_client(base_url, USER["email"], USER["password"])
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"show_system_prompt": False, "bubbles_deletable": True, "bubbles_minimal": False})
     assert res.status_code == 200, res.text
 
     # 1. Anmelden
-    _login(page, base_url, USER["email"], USER["password"])
+    _login(page, base_url)
 
     # 2. Beim ersten Start wird automatisch eine neue Session geoeffnet
     _open_panel(page)
@@ -264,28 +234,16 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     assert first_bubble.get_attribute("data-role") == "system"
     assert SYSTEM_PROMPT in system_bubble.locator('[data-testid="bubble-body"]').inner_text()
 
-    # 7b. Passwort aendern oeffnet die user_registry-Seite /auth/change-password
-    page.click(T["burger_btn"])
-    page.click(T["change_password_btn"])
-    page.wait_for_url("**/auth/change-password")
-    page.goto(base_url)
-    page.wait_for_selector(T["new_session"])
-
-    # 8. Logout leitet auf die Login-Seite um
-    page.click(T["burger_btn"])
-    page.click(T["logout_btn"])
-    page.wait_for_url("**/auth/login")
-    page.wait_for_selector(T["login_submit"])
 
 
 
 def test_reasoning_bubbles_appear_before_response_and_are_collapsed(page, base_url, llm_expect):
     """Testet, dass Reasoning-Bubbles vor den Antwort-Bubbles erscheinen und standardmäßig eingeklappt sind."""
-    # Setup: User per API anlegen
-    _register_client(base_url, "reasoning-user@example.com", "Geheim-123")
+    # Setup
+    _api_client(base_url)
 
     # 1. Anmelden
-    _login(page, base_url, "reasoning-user@example.com", "Geheim-123")
+    _login(page, base_url)
 
     # 2. Side-Panel aufklappen und neue Session eroeffnen
     _open_panel(page)
@@ -350,11 +308,11 @@ def test_reasoning_bubbles_appear_before_response_and_are_collapsed(page, base_u
 def test_reasoning_bubbles_can_be_expanded(page, base_url, llm_expect):
     """Testet, dass eingeklappte Reasoning-Bubbles ausgeklappt werden können."""
     # Setup: User per API anlegen
-    api_client = _register_client(base_url, "expand-user@example.com", "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
 
     # 1. Anmelden
-    _login(page, base_url, "expand-user@example.com", "Geheim-123")
+    _login(page, base_url)
 
     # 2. Side-Panel aufklappen und neue Session eroeffnen
     _open_panel(page)
@@ -416,9 +374,8 @@ def test_reasoning_bubble_streams_live_during_generation(page, base_url, llm_exp
     Mock-Keyword 'denkslow': 3 Reasoning-Chunks mit je 0.8s Pause, dann kurze Antwort."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (langsamer Reasoning-Stream)")
-    email = "reasoning-live-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "denkslow")
@@ -447,9 +404,8 @@ def test_toolcall_and_toolresult_bubbles_are_collapsed_by_default(page, base_url
     """Toolcall- und Toolresult-Bubbles starten eingeklappt (collapsed), auch nach Reload;
     Reihenfolge laut Stream (jeder Block mit eigenem Abschluss-Ts): Reasoning, Toolcall,
     Toolresult vor der finalen Assistant-Message."""
-    email = "tool-bubble-user@example.com"
-    _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    _api_client(base_url)
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -491,9 +447,8 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
     """Einstellungen 'Tool-Ausgabe anzeigen'/'Reasoning anzeigen': Abwahlen + Speichern zeichnet
     den Chat sofort neu (Tool- bzw. Reasoning-Bubbles verschwinden aus dem Canvas); serverseitig
     persistiert und nach Reload weiterhin wirksam, erneutes Aktivieren holt die Bubbles zurueck."""
-    email = "visibility-toggle-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -571,9 +526,8 @@ def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, ba
     ausgeblendet, aber Toolcall/Toolresult landen trotzdem serverseitig in der DB (pruefbar
     ueber die oeffentliche API GET /api/sessions/{id}); nach erneutem Einschalten erscheinen
     die Bubbles (auch nach Reload), weil sie nie aus der Persistenz verschwunden sind."""
-    email = "hidden-tools-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -639,9 +593,8 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
     wird versteckt); jeder Block erhaelt beim Typwechsel im Stream seinen eigenen Ts."""
     if llm_expect["default"] is None:
         pytest.skip("Doppel-Zyklus braucht den Mock-LLM (Trigger 'doppelzyklus')")
-    email = "double-cycle-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "doppelzyklus bitte")
@@ -703,9 +656,8 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
 def test_session_db_updated_immediately_when_user_message_sent(page, base_url, llm_expect):
     """Session-Eintrag und User-Message muessen direkt nach dem Absenden serverseitig
     persistiert sein (ueber die API sichtbar, noch bevor die LLM-Antwort fertig ist)."""
-    email = "persist-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -744,10 +696,9 @@ def test_bubble_collapse_button_only_in_full_mode(page, base_url, llm_expect):
     in Assistant-Bubbles."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange 'lang'-Antwort)")
-    email = "collapse-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -794,9 +745,8 @@ def test_startup_side_panel_collapsed_and_new_session_on_first_start(page, base_
     """Beim App-Start (erstmalig und nach Refresh) ist das Side-Panel eingeklappt.
     Existiert noch keine Session, wird automatisch eine neue geoeffnet; nach einem
     Refresh bleibt die aktive Session erhalten und das Panel bleibt eingeklappt."""
-    email = "startup-user@example.com"
-    _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    _api_client(base_url)
+    _login(page, base_url)
 
     # Erststart: Panel eingeklappt, genau eine Session existiert und ist aktiv
     page.wait_for_selector(f'{T["side_panel"]}.hidden')
@@ -822,26 +772,13 @@ def test_startup_side_panel_collapsed_and_new_session_on_first_start(page, base_
     assert page.locator(_bubble("user")).count() == 1
 
 
-def test_login_rejects_wrong_password(page, base_url):
-    _register_client(base_url, "journey-user-2@example.com", "Geheim-123")
-    page.goto(base_url)
-    page.wait_for_url("**/auth/login")
-    page.wait_for_selector(T["login_email"])
-    page.fill(T["login_email"], "journey-user-2@example.com")
-    page.fill(T["login_password"], "Falsch-123")
-    page.click(T["login_submit"])
-    page.wait_for_selector(f'{T["login_error"]}:visible')
-    assert "auth/login" in page.url
-
-
 def test_error_popup_when_llm_unreachable(page, base_url, llm_expect):
     """Test that an error popup is shown when the LLM server is unreachable."""
     # Setup: Register user
-    email = "unreachable-user@example.com"
-    _register_client(base_url, email, "Geheim-123")
+    _api_client(base_url)
     
     # Login
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     
     # Create new session
     _open_panel(page)
@@ -874,11 +811,10 @@ def test_file_upload_user_journey(page, base_url, llm_expect, mock_llm_port):
     """User Journey Datei senden: Datei anhaengen/entfernen, Frage mit Anhang senden,
     serverseitig verarbeiteter Inhalt landet vollstaendig im LLM-Request und die
     Anhang-Referenz in der persistierten Message (API)."""
-    email = "file-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
 
     # 1. Anmelden, Side-Panel aufklappen und neue Session
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
@@ -945,9 +881,8 @@ def test_abort_discards_inflight_block(page, base_url, llm_expect):
     verworfen und landet nicht in UI/API; kein Fehler-System-Message; generating=0."""
     if llm_expect["default"] is None:
         pytest.skip("Abbruch-Test braucht den Mock-LLM (langsame Antwort)")
-    email = "abort-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "langsam bitte")
@@ -976,9 +911,8 @@ def test_abort_discards_inflight_block(page, base_url, llm_expect):
 
 def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
     """Inline-Umbenennen: leerer Name behaelt den alten Namen, Escape bricht ab."""
-    email = "rename-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     tile = page.locator(T["session_tile"]).first
@@ -1016,10 +950,9 @@ def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
 
 def test_context_checkbox_persisted_across_reload(page, base_url, llm_expect):
     """Kontext-Checkbox abwaehlen -> in_context=false serverseitig persistiert, auch nach Reload."""
-    email = "ctx-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     _chat_once(page, "Kontext-Test", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -1044,10 +977,9 @@ def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, l
     zeichnet die Request-Bodies auf (GET /received) - gegen ein echtes LLM nicht testbar."""
     if mock_llm_port is None:
         pytest.skip("Request-Aufzeichnung nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
-    email = "ctx-llm-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     _llm_clear(mock_llm_port)
@@ -1082,11 +1014,10 @@ def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, l
 def test_delete_message_via_ui_persists_server_side_and_across_reload(page, base_url, llm_expect):
     """Nachricht per Muellimer loeschen: Bubble sofort weg, serverseitig geloescht (ueber
     die API sichtbar) und nach Reload weiterhin weg."""
-    email = "del-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
     _chat_once(page, "Loesch mich", 1, llm_expect["default"], llm_expect["timeout_ms"])
 
@@ -1123,11 +1054,10 @@ def test_delete_last_user_message_shows_resend_on_new_last_without_reload(page, 
     jetzt existieren sie fuer alle User-Messages und werden nur per Klasse (u-hidden) umgeschaltet."""
     if llm_expect["default"] is None:
         pytest.skip("Test braucht den Mock-LLM")
-    email = "resend-after-delete-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     _chat_once(page, "Nachricht 1", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -1156,11 +1086,10 @@ def test_deleted_messages_excluded_from_llm_request(page, base_url, llm_expect, 
     nicht mehr vorkommen; das Toolcall/Toolresult-Paar und die neue Nachricht bleiben erhalten."""
     if mock_llm_port is None:
         pytest.skip("Request-Aufzeichnung nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
-    email = "del-llm-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     _llm_clear(mock_llm_port)
@@ -1205,9 +1134,8 @@ def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_
     muss sichtbar sein (send-btn traegt die Klasse 'abort'); Abbrechen setzt serverseitig generating=0."""
     if mock_llm_port is None:
         pytest.skip("langsamer Stream nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
-    email = "reload-abort-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "langsam bitte")
@@ -1244,9 +1172,8 @@ def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_
 
 def test_theme_setting_persists_across_reload(page, base_url, llm_expect):
     """Theme 'dark' ueber das Settings-Overlay setzen -> html.dark + serverseitig gespeichert."""
-    email = "theme-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
 
     page.click(T["burger_btn"])
     page.click(T["settings_btn"])
@@ -1267,9 +1194,8 @@ def test_theme_setting_persists_across_reload(page, base_url, llm_expect):
 
 def test_switch_between_sessions(page, base_url, llm_expect):
     """Zwei Sessions mit eigenen Nachrichten: Wechsel ueber die Tiles zeigt die richtigen Bubbles."""
-    email = "switch-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     _chat_once(page, "Session Zwei Nachricht", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -1294,9 +1220,8 @@ def test_drafts_are_per_session(page, base_url, llm_expect):
     """Composer-Entwurf ist pro Session: Wechsel laedt den Entwurf der Ziel-Session (kein
     Uebertrag in die andere Session), Rueckkehr stellt den eigenen Entwurf wieder her,
     Senden loescht ihn; der Entwurf ueberlebt einen Reload (localStorage)."""
-    email = "draft-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     sid_a = api_client.get("/api/sessions").json()[0]["id"]  # automatisch angelegte Session
     sid_b = _new_named_session(page, api_client)  # zweite Session, danach aktiv
 
@@ -1337,10 +1262,9 @@ def test_resend_last_user_message(page, base_url, llm_expect):
     """Erneut-senden-Button nur auf der letzten User-Bubble: wie Bearbeiten ohne
     Text-Aenderung - die Nachricht wird gepatcht, alle Nachrichten danach (alte
     Assistenten-Antworten) werden geloescht und die Antwort neu generiert."""
-    email = "resend-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     _chat_once(page, "Erste Frage", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -1387,10 +1311,9 @@ def test_edit_last_user_message(page, base_url, llm_expect):
     (Textarea + Senden/Abbrechen; Enter sendet, Esc bricht ab) - beim Absenden wird
     die Nachricht gepatcht, alle Nachrichten danach (Assistenten-Antworten) gelöscht
     und neu generiert; Abbrechen ändert nichts."""
-    email = "edit-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
 
     _chat_once(page, "Erste Frage", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -1474,10 +1397,9 @@ def test_long_message_bubble_clamp_cycle(page, base_url, llm_expect):
     """Lange Assistant-Nachricht (Mock 'lang'): normal (10 Zeilen + [...]) -> full -> collapsed -> normal."""
     if llm_expect["default"] is None:
         pytest.skip("Clamp-Test braucht den Mock-LLM (lange Antwort)")
-    email = "clamp-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "lang")
@@ -1524,12 +1446,11 @@ def test_expand_mode_survives_stream_completion(page, base_url, llm_expect):
     (Key-Wechsel live-<idx> -> msg-<id> baut die Bubble neu)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Antwort in Chunks)")
-    email = "expand-stream-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     # Minimalismus aus: der Expand-Button (Chevron im Bubble-Head) ist sonst display:none
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _new_named_session(page, api_client)
     page.wait_for_function("() => !document.documentElement.classList.contains('bubbles-minimal')")
 
@@ -1570,10 +1491,9 @@ def test_collapsed_bubble_caps_single_long_line_at_one_rendered_row(page, base_u
     """Eine einzige sehr lange (umbrechende) Zeile: im collapsed-Modus genau eine gerenderte GUI-Zeile."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Einzeiler-Antwort)")
-    email = "oneline-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "oneline")
@@ -1610,10 +1530,9 @@ def test_collapse_keeps_scroll_position_when_scrolled_up(page, base_url, llm_exp
     der kollabierten Bubble, wenn die Kante mitten in der Bubble war)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Antworten)")
-    email = "scroll-collapse-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     _non_minimal(api_client)
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     # vier lange Antworten -> Chat hoch genug zum Scrollen
@@ -1664,9 +1583,8 @@ def test_llm_streaming_is_visible_bit_by_bit_in_ui(page, base_url, llm_expect):
     sieht den Stream fortschreiten, nicht erst das Endergebnis."""
     if llm_expect["default"] is None:
         pytest.skip("Chunky-Streaming-Test braucht den Mock-LLM")
-    email = "chunky-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "chunky bitte")
@@ -1701,9 +1619,8 @@ def test_stream_end_bubble_never_vanishes(page, base_url, llm_expect):
     wird dabei nicht als Verschwinden gezaehlt, weil der Observer den Endzustand sieht."""
     if llm_expect["default"] is None:
         pytest.skip("Flicker-Test braucht den Mock-LLM")
-    email = "flicker-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.evaluate(
@@ -1741,9 +1658,8 @@ def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_e
     ganze App; im Composer bleibt das native Select-All des Eingabefeldes erhalten."""
     if llm_expect["default"] is None:
         pytest.skip("Select-All-Test braucht den Mock-LLM")
-    email = "selectall-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
     _chat_once(page, "Select-All-Frage", 1, llm_expect["default"], llm_expect["timeout_ms"])
 
@@ -1820,9 +1736,8 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     gekuerzte Bubbles auf. Ohne Setting bleibt der Head sichtbar."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Test braucht den Mock-LLM")
-    email = "minimal-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
     _new_named_session(page, api_client)
 
     page.fill(T["chat_input"], "Hallo")
@@ -1989,11 +1904,10 @@ def test_minimalism_desktop_dblclick_stops_playback(page, base_url, llm_expect):
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-TTS-Desktop-Test braucht den Mock-LLM")
     page.add_init_script(SPEECH_STUB)
-    email = "minimal-tts-desktop@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_minimal": True, "speech_mode": "system", "bubbles_speaker": True})
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _chat_once(page, "lang bitte", 1, None, llm_expect["timeout_ms"])
     page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
 
@@ -2048,11 +1962,10 @@ def test_minimalism_desktop_ctx_menu_delete_and_context_toggle(page, base_url, l
     Loeschen ueber das Menue persistiert serverseitig (API) und ueberlebt einen Reload."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
-    email = "minimal-ctx-del-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_minimal": True, "bubbles_deletable": True})
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
     page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
 
@@ -2102,11 +2015,10 @@ def test_minimalism_desktop_ctx_menu_resend_regenerates(page, base_url, llm_expe
     versteckten Resend-Buttons der letzten User-Bubble) startet die Neu-Generierung."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
-    email = "minimal-ctx-resend-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_minimal": True})
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     sid = _new_named_session(page, api_client)
     page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
 

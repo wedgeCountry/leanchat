@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from app.auth import user_identity
+from app.identity import single_user_identity
 from app.models import MessageIn, MessagePatch
 from app.services.chat import MessageService
 from app.services.memory_store import InMemoryUserStore
@@ -33,7 +33,7 @@ EMAIL = "svc@example.com"
 
 @pytest.fixture()
 def user():
-    return user_identity(SECRET, EMAIL)
+    return single_user_identity(SECRET)
 
 
 @pytest.fixture()

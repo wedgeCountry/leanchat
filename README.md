@@ -1,6 +1,6 @@
 # LeanChat
 
-A lean chat UI for OpenAI-compatible endpoints — now with a **FastAPI backend** and **encrypted per-user SQLite storage**.
+A lean chat UI for OpenAI-compatible endpoints — now with a **FastAPI backend** and **encrypted SQLite storage** (single-user, no login).
 
 Born as a minimalist alternative to OpenWebUI: only the features you actually need, an elegant light/dark theme, and nothing else.
 
@@ -10,21 +10,21 @@ Born as a minimalist alternative to OpenWebUI: only the features you actually ne
 app/                  FastAPI backend (uvicorn)
   main.py             App-Factory, Router, StaticFiles + Middleware
                       (Request-Size-Limit fuer /api/*, Security-Header/CSP, HSTS bei TLS)
-  config.py           Konfiguration (Pydantic-Model mit Validierung; Env: LEANCHAT_DATA_DIR, LEANCHAT_SECRET, LEANCHAT_API_KEY, LEANCHAT_LLM_HOST, LEANCHAT_LLM_PORT, LEANCHAT_AUTO_LOGIN)
+  config.py           Konfiguration (Pydantic-Model mit Validierung; Env: LEANCHAT_DATA_DIR, LEANCHAT_SECRET, LEANCHAT_API_KEY, LEANCHAT_LLM_HOST, LEANCHAT_LLM_PORT)
   types.py            TypedDicts fuer interne dict-Daten (DB-Zeilen, User-Identitaet, Stream-Bloecke)
-  auth.py             user_registry-Integration: Registry-DB, mount_auth (/auth-Seiten), Session-Cookies
+  identity.py         Single-User-Identitaet: uid + DB-Schluessel, aus dem Server-Secret abgeleitet (kein Login)
   domain.py           Kanonische Domain-Models (Message/Session/Attachment) fuer Memory, SSE, API und Store-Mapping
   models.py           Pydantic-API-Models (Request/Response), abgeleitet von domain.py
-  deps.py             FastAPI-Dependencies (Auth via signiertem Session-Cookie)
+  deps.py             FastAPI-Dependencies (get_current_user liefert die Single-User-Identitaet)
   db/
-    schema.sql        SQL-Schema der pro-User-DB (eigene Datei, inkl. user_settings, session_settings und llm_models)
+    schema.sql        SQL-Schema der Single-User-DB (eigene Datei, inkl. user_settings, session_settings und llm_models)
     crypto.py         Fernet-Ver-/Entschluesselung
-    database.py       Low-Level-Persistenz: verschluesselte per-user SQLite-Dateien (einzige Stelle mit SQLite/Crypto)
-  routers/            auth.py, sessions.py, settings.py, models.py (LLM-Modell-Tiles), chat.py (serverseitige Generierung)
+    database.py       Low-Level-Persistenz: verschluesselte Single-User SQLite-Datei (einzige Stelle mit SQLite/Crypto)
+  routers/            sessions.py, settings.py, models.py (LLM-Modell-Tiles), chat.py (serverseitige Generierung)
   services/chat.py    MessageService: Single Write Funnel — haelt pro heisser Session das volle In-Memory-Message-Memory,
                       SSE-Live-Stream an den Client (GET /api/chat/stream/{sid}), persistiert write-through ueber den Store
   services/store.py   UserStoreProtocol (Persistenz-Gateway): einziger DB-Zugriff fuer Router/Service
-                      (SqliteUserStore = verschluesselte per-user SQLite-Dateien, kapselt asyncio.to_thread)
+                      (SqliteUserStore = verschluesselte Single-User SQLite-Datei, kapselt asyncio.to_thread)
   services/memory_store.py  InMemoryUserStore (Test-Double)
   services/llm.py     LLM-Client (LlmClient: stream_completion mit Abort-Race, check_llm_connection)
   services/context.py LLM-Kontext aus der Session-DB via trixie_ai.LlmContext (vendored Wheel,
@@ -40,7 +40,7 @@ static/               Frontend (statisch, ohne Build-Schritt)
   css/                base.css, components.css, bubbles.css (variables-gesteuertes
                       Bubble-Styling: Rolle + collapsed/expanded/selected),
                       responsive.css
-  js/                 ES-Module: main, html, api, auth, state, sessions, chat,
+  js/                 ES-Module: main, html, api, state, sessions, chat,
                       bubbles, attachments, settings, models, sessionSettings, theme, payload, util, icons
 tests/
   test_*.py           Python-Unit-Tests (pytest + httpx TestClient)
@@ -50,14 +50,13 @@ tests/
 
 ## Data storage
 
-- Pro User genau eine **verschluesselte SQLite-Datei** (`data/users/<uid>.db.enc`, Fernet) mit Sessions, Messages, der Tabelle **`user_settings`** (globale serverseitige Einstellungen inkl. `default_model_id`), der Tabelle **`session_settings`** (Einstellungen pro Session inkl. `model_id`) und der Tabelle **`llm_models`** (LLM-Modell-Tiles mit Verbindungsdaten; `api_key` ist ein Secret und wird nie per API ausgeliefert). Alte flache LLM-Keys (`base`/`host`/`port`/`model`/`api_key`) werden beim Oeffnen der DB einmalig in ein Tile migriert (`q_migrate_legacy_llm_settings`).
-- uid und Verschluesselungsschluessel der per-user DB werden aus dem **Server-Secret und der E-Mail** abgeleitet (`user_identity` in `app/auth.py`) — es gibt keine lokale User-Tabelle.
-- **Login/Registrierung** laufen ueber die Bibliothek [`user_registry`](docs/user_registry_implementation_guidelines.md) (vendored Wheel in `vendors/`, Argon2id-Passwort-Hashing, Passwort-Policy, AGB-Akzeptanz): Credentials liegen in der eigenen Registry-DB (`data/user_registry.db`), Sessions sind itsdangerous-signierte `auth_session`-Cookies, und unter `/auth` stehen professionelle Seiten (Login, Registrieren, Passwort aendern/loeschen, AGB, Impressum). Die Zuordnung zu den per-user App-Daten erfolgt credential-frei per E-Mail.
-- Das SQL-Schema der pro-User-DB liegt in [`app/db/schema.sql`](app/db/schema.sql); Low-Level-Zugriff (SQLite/Crypto) nur in [`app/db/database.py`](app/db/database.py), alle Aufrufe darueber laufen ueber das Repository [`app/services/store.py`](app/services/store.py).
+- Genau eine **verschluesselte SQLite-Datei** (`data/users/<uid>.db.enc`, Fernet) mit Sessions, Messages, der Tabelle **`user_settings`** (globale serverseitige Einstellungen inkl. `default_model_id`), der Tabelle **`session_settings`** (Einstellungen pro Session inkl. `model_id`) und der Tabelle **`llm_models`** (LLM-Modell-Tiles mit Verbindungsdaten; `api_key` ist ein Secret und wird nie per API ausgeliefert). Alte flache LLM-Keys (`base`/`host`/`port`/`model`/`api_key`) werden beim Oeffnen der DB einmalig in ein Tile migriert (`q_migrate_legacy_llm_settings`).
+- uid und Verschluesselungsschluessel der DB werden aus dem **Server-Secret** abgeleitet (`single_user_identity` in `app/identity.py`) — es gibt keine lokale User-Tabelle und **keinen Login**: die App ist single-user.
+- Das SQL-Schema der DB liegt in [`app/db/schema.sql`](app/db/schema.sql); Low-Level-Zugriff (SQLite/Crypto) nur in [`app/db/database.py`](app/db/database.py), alle Aufrufe darueber laufen ueber das Repository [`app/services/store.py`](app/services/store.py).
 
 ## Features
 
-- **Auth** – Registrieren/Anmelden per user_registry (signiertes Session-Cookie), Logout; Daten sind pro User getrennt
+- **Single-User ohne Login** – kein Registrieren/Anmelden; wer den Server erreicht, nutzt die App (nur auf Loopback/trusted Networks betreiben)
 - **Sessions** – Side-Panel mit chronologisch sortierten Tiles; anlegen, inline umbenennen, löschen. Der ungesendete Composer-Text (**Entwurf**) ist pro Session und wird im Browser persistiert: Session-Wechsel lädt den Entwurf der Ziel-Session, Rückkehr stellt den eigenen wieder her, Senden löscht ihn
 - **Session-Einstellungen** – Zahnrad-Button oben links im Chat-Panel öffnet ein Modal pro Session (System-Prompt, der den globalen Prompt überschreibt; Modell-Select, der das Standard-Modell dieser Session überschreibt); Speichern per `PUT /api/sessions/{id}/settings`, Laden per `GET /api/sessions/{id}/settings` (im Session-Detail `GET /api/sessions/{id}` enthalten); Abbrechen verwirft ohne API-Aufruf
 - **Streaming** – die Generierung laeuft serverseitig als Hintergrund-Task (`POST /api/chat` -> `202`); der LLM-SSE-Stream wird chunk-weise in der per-user DB persistiert, der Client pollt `GET /api/sessions/{id}`
@@ -69,32 +68,30 @@ tests/
 - **Settings** – Theme, globaler System-Prompt sowie Darstellungsschalter im Allgemein-Tab des Settings-Overlays: *Bubbles Deletable* (Mülleimer-Button), *Bubbles Checkable* (Kontext-Checkbox) und *Bubbles Speaker* (Vorlesen) gelten fuer alle Bubbles (User + Assistant), dazu *Show System Prompt*, *Show Tool Output*, *Show Reasoning*. Diese steuern clientseitig das Bubble-Rendering und werden serverseitig als Filter auf Request (System-Prompt) und LLM-SSE-Response (Reasoning, Tool-Calls) angewendet
 - **Theme** – hell/dunkel via CSS Custom Properties
 - **Mobile** – auf Smartphones bleibt der Composer bei geoeffneter Tastatur sichtbar und am unteren Rand: `interactive-widget=resizes-content` im Viewport-Meta (Android/Chrome) plus Visual-Viewport-Fallback in `static/js/viewport.js` (iOS/aeltere Browser), dazu `env(safe-area-inset-bottom)`-Padding fuer Geraete mit Notch/Home-Indicator
-- **Embed-Modus** – `?embed=1` an `/` oder `/s/<id>` blendet Header (Panel-Button, Burger-Menü) und Side-Panel per Klasse `embed` auf `<html>` aus (`static/js/embed.js` + `static/css/base.css`); sichtbar bleiben nur Chat-Panel (inkl. Session-Zahnrad) und Composer – z. B. fuer die Einbettung in eine andere App per WebView/iframe. Serverseitig entfaellt fuer diese App-Seiten `X-Frame-Options: DENY` und die CSP erlaubt `frame-ancestors *` (`app/main.py`); `/api/*` und `/auth/*` bleiben DENY
+- **Embed-Modus** – `?embed=1` an `/` oder `/s/<id>` blendet Header (Panel-Button, Burger-Menü) und Side-Panel per Klasse `embed` auf `<html>` aus (`static/js/embed.js` + `static/css/base.css`); sichtbar bleiben nur Chat-Panel (inkl. Session-Zahnrad) und Composer – z. B. fuer die Einbettung in eine andere App per WebView/iframe. Serverseitig entfaellt fuer diese App-Seiten `X-Frame-Options: DENY` und die CSP erlaubt `frame-ancestors *` (`app/main.py`); `/api/*` bleibt DENY
 
 ## Configuration (.env)
 
-Beim ersten Programmstart wird automatisch eine **`.env`** aus der gecheckten **`env-example`** erzeugt (die `.env` selbst ist gitignored; die Example-Datei heisst ohne fuehrenden Punkt, damit `.env*`-Ignore-Regeln sie nicht aus Versehen ausschliessen). Dort liegen alle globalen Variablen: Data-Root (`LEANCHAT_DATA_DIR`), Datenbankpfade (`LEANCHAT_REGISTRY_PATH`, `LEANCHAT_USERS_DIR`), Server-Secret (`LEANCHAT_SECRET`), LLM-Endpunkt (`LEANCHAT_LLM_HOST`, `LEANCHAT_LLM_PORT`, `LEANCHAT_MODEL`, `LEANCHAT_API_KEY`), Host/Port (`LEANCHAT_HOST`, `LEANCHAT_PORT`) und Auto-Login-Testmodus (`LEANCHAT_AUTO_LOGIN`). Alle Variablen werden in `app/config.py` (`AppConfig`) gelesen und liegen in der `.env`. Echte Systemumgebungsvariablen haben Vorrang vor der `.env`.
+Beim ersten Programmstart wird automatisch eine **`.env`** aus der gecheckten **`env-example`** erzeugt (die `.env` selbst ist gitignored; die Example-Datei heisst ohne fuehrenden Punkt, damit `.env*`-Ignore-Regeln sie nicht aus Versehen ausschliessen). Dort liegen alle globalen Variablen: Data-Root (`LEANCHAT_DATA_DIR`), Datenbankpfad (`LEANCHAT_USERS_DIR`), Server-Secret (`LEANCHAT_SECRET`), LLM-Endpunkt (`LEANCHAT_LLM_HOST`, `LEANCHAT_LLM_PORT`, `LEANCHAT_MODEL`, `LEANCHAT_API_KEY`), Host/Port (`LEANCHAT_HOST`, `LEANCHAT_PORT`). Alle Variablen werden in `app/config.py` (`AppConfig`) gelesen und liegen in der `.env`. Echte Systemumgebungsvariablen haben Vorrang vor der `.env`.
 
 **Sicherheit/Limits** (ebenfalls in der `.env`, siehe `env-example`):
 
 - **SSRF-Schutz**: pro User einstellbare LLM-URLs werden serverseitig validiert (`validate_llm_base_url`): nur `http/https` ohne Credentials; private/Loopback-/Link-Local-/reservierte Ziele (z. B. Cloud-Metadata `169.254.169.254`) werden blockiert, sobald der Server nicht auf Loopback bindet — außer `LEANCHAT_ALLOW_PRIVATE_LLM=1`. Upstream-Fehlermeldungen enthalten nur den HTTP-Status, nie den Response-Body.
 - **DoS-Limits**: Uploads werden gestreamt mit Byte-Cap gelesen (`LEANCHAT_MAX_UPLOAD_BYTES`, 413 bei Ueberschreitung), pro User gilt ein Attachment-Kontingent (`LEANCHAT_MAX_USER_STORAGE_BYTES`), und `/api/*`-Requests werden per Content-Length gedeckelt (`LEANCHAT_MAX_REQUEST_BYTES`, 413).
-- **Header/Cookie**: jede Response traegt CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (Ausnahme: App-Seiten mit `?embed=1` erlauben Framing, siehe **Embed-Modus**); bei TLS (`LEANCHAT_SSL_CERTFILE`) zusaetzlich HSTS und das Session-Cookie mit `Secure`-Flag. Die `/auth`-Seiten der user_registry bekommen wegen ihres Inline-CSRF-Scripts ein entspanntes CSP (`script-src 'self' 'unsafe-inline'`).
-- **Page-Visit-Stack**: pro User und Session fuehrt der Server einen Stack besuchter Seiten (`LEANCHAT_VISIT_STACK_SIZE`, Default 20). Navigiert ein eingeloggter User per Zurueck-Button auf eine Auth-Seite (z. B. `/auth/login`), wird statt des Login-Screens die zuletzt besuchte Seite angesteuert. Da die App eine SPA ist, bekommt jede In-App-View (Session) einen eigenen URL-Pfad (`/s/<id>`, serverseitig als SPA-Route bedient): Der Client setzt ihn per History-API (`pushState`/`popstate`) und meldet ihn zusaetzlich an `POST /api/visits` — die Zurueck-Taste wechselt so auch innerhalb der App die zuletzt besuchte Session, und die Session-ID steht sichtbar in der Browser-URL.
+- **Header**: jede Response traegt CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (Ausnahme: App-Seiten mit `?embed=1` erlauben Framing, siehe **Embed-Modus**); bei TLS (`LEANCHAT_SSL_CERTFILE`) zusaetzlich HSTS.
+- **Page-Visit-Stack**: der Server fuehrt einen Stack besuchter Seiten (`LEANCHAT_VISIT_STACK_SIZE`, Default 20). Da die App eine SPA ist, bekommt jede In-App-View (Session) einen eigenen URL-Pfad (`/s/<id>`, serverseitig als SPA-Route bedient): Der Client setzt ihn per History-API (`pushState`/`popstate`) und meldet ihn zusaetzlich an `POST /api/visits` — die Zurueck-Taste wechselt so auch innerhalb der App die zuletzt besuchte Session, und die Session-ID steht sichtbar in der Browser-URL.
 
 ## Getting started
 
 ```bash
-pip install -e ".[dev]"   # fastapi, uvicorn, httpx, cryptography, pytest, playwright, argon2-cffi, itsdangerous
-.venv/bin/python -m pip install vendors/user_registry-*.whl --force-reinstall
-.venv/bin/python -m pip install vendors/trixie_ai-0.1.0-py3-none-any.whl
-.venv/bin/python -m pip install vendors/voice_companion-*.whl --force-reinstall
+pip install -e ".[dev]"   # fastapi, uvicorn, httpx, cryptography, pytest, playwright, argon2-cffi
+pip install vendors/trixie_ai-*.whl vendors/voice_companion-*.whl
 
 python -m app              # startet uvicorn (Host/Port aus der .env), .env wird falls noetig erzeugt
 # oder: uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Dann `http://127.0.0.1:8000` im Browser öffnen, `.env` anpassen (z. B. `LEANCHAT_API_KEY`), registrieren und chatten. Ohne gueltige Session leitet `/` serverseitig auf `/auth/login` um; nach dem Login geht es zurueck auf `/`.
+Dann `http://127.0.0.1:8000` im Browser öffnen, `.env` anpassen (z. B. `LEANCHAT_API_KEY`) und chatten — kein Login nötig.
 
 ## Tests
 

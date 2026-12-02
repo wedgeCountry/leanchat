@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from tests.e2e.conftest import SPEECH_STUB
-from tests.e2e.test_user_journey import T, _confirm_delete, _login, _register_client
+from tests.e2e.test_user_journey import T, _api_client, _confirm_delete, _login
 
 pytestmark = pytest.mark.e2e
 
@@ -59,22 +59,18 @@ def mobile_speech_page(server_port):
 
 
 def _register(base_url, email):
-    _register_client(base_url, email, "Geheim-123")
+    _api_client(base_url)
 
 
 def test_viewport_meta_declares_resizes_content(mobile_page, base_url):
-    email = "kb-meta-user@example.com"
-    _register(base_url, email)
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _login(mobile_page, base_url)
     content = mobile_page.evaluate("() => document.querySelector('meta[name=\"viewport\"]').content")
     assert "interactive-widget=resizes-content" in content
     assert "viewport-fit=cover" in content
 
 
 def test_composer_stays_at_bottom_of_visual_viewport_when_keyboard_open(mobile_page, base_url):
-    email = "kb-viewport-user@example.com"
-    _register(base_url, email)
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _login(mobile_page, base_url)
     mobile_page.wait_for_selector(T["chat_input"])
     mobile_page.locator(T["chat_input"]).click()
 
@@ -108,9 +104,7 @@ def test_composer_flush_at_bottom_when_keyboard_collapsed(mobile_page, base_url)
     """Tastatur wieder zu (nach dem Oeffnen): Root-Hoehe wird auf die volle Visual-Viewport-
     Hoehe zurueckgesetzt, der Pan wird resettet und der Composer klebt am unteren sichtbaren
     Rand - darunter nur das Composer-Padding (10px; in der Emulation ist die Safe-Area 0)."""
-    email = "kb-closed-user@example.com"
-    _register(base_url, email)
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _login(mobile_page, base_url)
     mobile_page.wait_for_selector(T["chat_input"])
     mobile_page.locator(T["chat_input"]).click()
 
@@ -148,9 +142,8 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     auch ohne Hover-Event — und oeffnet sich per Langdruck (contextmenu) als Kontextmenue."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Touch-Test braucht den Mock-LLM")
-    email = "minimal-touch-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(mobile_page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(mobile_page, base_url)
 
     assert mobile_page.evaluate("() => matchMedia('(hover: none) and (pointer: coarse)').matches"), "Test braucht Touch-Emulation ohne Hover"
 
@@ -310,9 +303,8 @@ def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_
     Modus-Wechsel aus."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Tap-Test braucht den Mock-LLM")
-    email = "minimal-tap-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(mobile_page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(mobile_page, base_url)
 
     assert mobile_page.evaluate("() => matchMedia('(hover: none) and (pointer: coarse)').matches"), "Test braucht Touch-Emulation ohne Hover"
 
@@ -397,9 +389,8 @@ def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-TTS-Test braucht den Mock-LLM")
     page = mobile_speech_page
-    email = "minimal-tts-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(page, base_url)
 
     assert page.evaluate("() => matchMedia('(hover: none) and (pointer: coarse)').matches"), "Test braucht Touch-Emulation ohne Hover"
 
@@ -485,9 +476,8 @@ def test_send_tap_keeps_input_focus_when_keep_keyboard_open(mobile_page, base_ur
     Mit keep_keyboard_open=false wechselt der Focus auf den Button (Tastatur klappt zu)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
-    email = "kb-send-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
-    _login(mobile_page, base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
+    _login(mobile_page, base_url)
     assert mobile_page.evaluate("() => 'ontouchstart' in window || matchMedia('(hover: none) and (pointer: coarse)').matches"), (
         "Test braucht Touch-Emulation"
     )
@@ -523,11 +513,10 @@ def test_minimalism_touch_dbltap_menu_action_delete(mobile_page, base_url, llm_e
     aus - die User-Bubble ist danach weg."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
-    email = "minimal-touch-del-user@example.com"
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"bubbles_minimal": True, "bubbles_deletable": True})
     assert res.status_code == 200, res.text
-    _login(mobile_page, base_url, email, "Geheim-123")
+    _login(mobile_page, base_url)
 
     assert mobile_page.evaluate("() => matchMedia('(hover: none) and (pointer: coarse)').matches"), "Test braucht Touch-Emulation ohne Hover"
 

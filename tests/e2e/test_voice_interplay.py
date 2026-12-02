@@ -19,7 +19,7 @@ import wave
 
 import pytest
 
-from tests.e2e.test_user_journey import T, _chat_once, _login, _register_client
+from tests.e2e.test_user_journey import T, _api_client, _chat_once, _login
 
 pytestmark = pytest.mark.e2e
 
@@ -96,11 +96,11 @@ def _dismiss_error_if_open(page):
 
 def _setup_with_answer(page, base_url, llm_expect, email):
     """Registriert/Loggt ein und schickt eine Nachricht, damit eine Assistant-Bubble mit Speaker-Button existiert."""
-    api_client = _register_client(base_url, email, "Geheim-123")
+    api_client = _api_client(base_url)
     # Minimalismus (Default an) deaktivieren: Speaker-Button im Bubble-Head direkt sichtbar
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
-    _login(page, base_url, email, "Geheim-123")
+    _login(page, base_url)
     _chat_once(page, "Bitte vorlesen", 1, llm_expect["default"], llm_expect["timeout_ms"])
     page.locator(TTS_BTN).first.wait_for(state="visible")
     page.locator(MIC).wait_for(state="visible")
@@ -172,9 +172,8 @@ def test_speaker_press_stops_recording(voice_page, base_url, llm_expect):
 def test_submit_stops_recording_and_clears_input_and_buffer(voice_page, base_url, llm_expect):
     """Senden stoppt die Aufnahme; Chat-Zeile und Aufnahme-Puffer werden geleert."""
     page, voice_state = voice_page
-    email = "voice-submit@example.com"
-    _register_client(base_url, email, "Geheim-123")
-    _login(page, base_url, email, "Geheim-123")
+    _api_client(base_url)
+    _login(page, base_url)
     page.locator(MIC).wait_for(state="visible")
 
     # Aufnahme starten, dann Text tippen und abschicken
