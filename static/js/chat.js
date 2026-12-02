@@ -181,6 +181,14 @@ export function applyLocalMessage(m) {
   return n;
 }
 
+// Optimistische Live-Message (id=null) mit der serverseitigen Antwort in-place
+// aktualisieren: dasselbe Objekt liegt in state.messages und sseState, daher genuegt
+// das Mutieren - die Bubble bleibt dank Referenz-Abgleich in renderChat erhalten.
+export function assignLocalMessageId(m, serverMsg) {
+  Object.assign(m, normalizeMessage(serverMsg));
+  return m;
+}
+
 // Optimistische Live-Message (id=null) per Referenz entfernen - removeLocalMessage(null)
 // wuerde alle Live-Messages treffen
 function dropLocalMessage(m) {
@@ -306,6 +314,19 @@ export function renderChat(messages) {
     const key = bubbleKey(item.m, idx);
     seen.add(key);
     let b = bubbleNodes.get(key);
+    if (!b && item.m.id != null) {
+      // Die Message hatte als Live-Bubble (id=null) den Key live-<idx>; nach dem
+      // Persistieren ist der Key msg-<id>. Per Referenz-Abgleich (Dasselbe Objekt)
+      // wird die bestehende Bubble uebernommen statt neu gebaut (kein Flicker).
+      for (const [liveKey, el] of bubbleNodes) {
+        if (liveKey.startsWith("live-") && el._msg === item.m) {
+          bubbleNodes.delete(liveKey);
+          bubbleNodes.set(key, el);
+          b = el;
+          break;
+        }
+      }
+    }
     if (!b) {
       b = bubbleEl(item.m, handlers, {
         showResend: item.showResend,
@@ -844,8 +865,9 @@ export async function send() {
         attachments,
       });
       clearDraft(s.id); // erst nach erfolgreichem Persistieren loeschen; Rollback stellt den Entwurf via input-Event wieder her
-      dropLocalMessage(optimistic);
-      applyLocalMessage(created);
+      // id in-place auf der optimistischen Message setzen: kein Drop/Re-Add, die
+      // Bubble wird in renderChat per Referenz uebernommen und nicht neu gebaut
+      assignLocalMessageId(optimistic, created);
       // Session-Liste (Name/Ts nach dem ersten User-Text) parallel zur Generierung laden
       loadSessions().then(() => changed()).catch(() => {});
       await triggerGeneration(s);

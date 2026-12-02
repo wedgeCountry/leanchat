@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sortMessagesForRender, findLastUserMessage, hasMessagesAfter, applyLocalMessage, removeLocalMessage, removeLocalMessagesAfter, inheritedBubbleMode, onBubbleTap, initBubbleMenu, initBubbleSelectAll, closeBubbleCtxMenu, send, stopPolling } from "../../static/js/chat.js";
+import { sortMessagesForRender, findLastUserMessage, hasMessagesAfter, applyLocalMessage, assignLocalMessageId, removeLocalMessage, removeLocalMessagesAfter, inheritedBubbleMode, onBubbleTap, initBubbleMenu, initBubbleSelectAll, closeBubbleCtxMenu, send, stopPolling } from "../../static/js/chat.js";
 import { state } from "../../static/js/state.js";
 import { speak, isSpeaking, stopSpeech } from "../../static/js/ttsDetectionService.js";
 import { setBubbleText } from "../../static/js/bubbles.js";
@@ -187,6 +187,19 @@ test("applyLocalMessage: upsert by id, in_context wird zu inContext normalisiert
   assert.equal(state.messages[0].inContext, false);
   applyLocalMessage({ id: 6, role: "assistant", type: "message", text: "yo", ts: 2 });
   assert.deepEqual(state.messages.map((m) => m.id), [5, 6]);
+});
+
+test("assignLocalMessageId: id wird in-place auf derselben Objektreferenz gesetzt (kein Drop/Re-Add, kein Re-Render)", () => {
+  state.messages = [];
+  const optimistic = applyLocalMessage({ id: null, role: "user", type: "message", text: "hi", in_context: true, ts: 1 });
+  const ref = state.messages[0];
+  assert.equal(ref, optimistic, "applyLocalMessage liefert die gespeicherte Referenz");
+  const out = assignLocalMessageId(optimistic, { id: 7, role: "user", type: "message", text: "hi", in_context: true, ts: 99 });
+  assert.equal(out, optimistic, "Rueckgabe ist dasselbe Objekt");
+  assert.equal(state.messages.length, 1, "keine neue Message hinzugefuegt");
+  assert.equal(state.messages[0], ref, "gespeicherte Referenz unveraendert (Bubble bleibt per Referenz-Abgleich erhalten)");
+  assert.equal(state.messages[0].id, 7);
+  assert.equal(state.messages[0].ts, 99);
 });
 
 test("removeLocalMessage: entfernt genau die angegebene id", () => {
