@@ -6,7 +6,7 @@ Eine schlanke, eigenständige Chat-Oberfläche für OpenAI-kompatible Endpunkte.
 
 **Ziele**
 
-- Schlankes Chat-Frontend (statische ES-Module ohne Build-Schritt) mit FastAPI-Backend und verschlüsselten per-user SQLite-Dateien (siehe README.md)
+- Schlankes Chat-Frontend (statische ES-Module ohne Build-Schritt) mit FastAPI-Backend und verschlüsselten per-user SQLite-Dateien (siehe docs/architecture.md)
 - Serverseitige Generierung von OpenAI-kompatiblen Endpunkten (`/v1/chat/completions`, SSE); der Client pollt den persistierten Stand
 - Elegantes, minimalistisches Design mit hellem und dunklem Theme (Standard: hell)
 - Sessions mit klaren, minimalen Interaktionsmöglichkeiten
