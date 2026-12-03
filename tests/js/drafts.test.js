@@ -8,8 +8,8 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-const { state, setActiveId } = await import("../../static/js/state.js");
-const { getDraft, saveDraft, clearDraft, syncDraftInput } = await import("../../static/js/drafts.js");
+const { state, setActiveId } = await import("../../app/static/js/state.js");
+const { getDraft, saveDraft, clearDraft, syncDraftInput } = await import("../../app/static/js/drafts.js");
 
 function stubInput() {
   const input = {
@@ -98,7 +98,7 @@ test("syncDraftInput: nach Reload (frischer Modulzustand) wird der Entwurf der a
   const input = stubInput();
   // Frischer Modulzustand wie nach Reload: eigener Import per Query-Parameter
   // (teilt sich aber state.js, daher die originale setActiveId)
-  const fresh = await import("../../static/js/drafts.js?reload=1");
+  const fresh = await import("../../app/static/js/drafts.js?reload=1");
   setActiveId("s9");
   fresh.syncDraftInput();
   assert.equal(input.value, "persistierter Entwurf");

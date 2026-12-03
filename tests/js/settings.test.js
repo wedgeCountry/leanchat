@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { updateSpeechStatus } from "../../static/js/settings.js";
-import { state } from "../../static/js/state.js";
-import { controlsVisible, refreshSpeechAvailability } from "../../static/js/ttsDetectionService.js";
+import { updateSpeechStatus } from "../../app/static/js/settings.js";
+import { state } from "../../app/static/js/state.js";
+import { controlsVisible, refreshSpeechAvailability } from "../../app/static/js/ttsDetectionService.js";
 
 test("updateSpeechStatus: Radio-Auswahl wirkt sofort auf micBtn/Speaker (Firefox: Mic weg, Speaker bleibt)", async () => {
   const saved = {

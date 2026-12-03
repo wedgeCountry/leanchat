@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildBaseUrl, ensureModelSelect } from "../../static/js/models.js";
+import { buildBaseUrl, ensureModelSelect } from "../../app/static/js/models.js";
 
 test("ensureModelSelect: Input wird durch Select mit den gemeldeten Modellen ersetzt (gleiche id)", () => {
   const input = { tagName: "INPUT", value: "", id: "modelModel", dataset: {}, replaceWith(el) { this.replaced = el; } };

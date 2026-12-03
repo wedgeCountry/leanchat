@@ -48,7 +48,7 @@ function stubHistoryAndWindow() {
   };
 }
 
-const { setSideHidden, initSidePanelHistory } = await import("../../static/js/sidePanel.js");
+const { setSideHidden, initSidePanelHistory } = await import("../../app/static/js/sidePanel.js");
 
 test("oeffnen des Panels pusht einen History-Eintrag", () => {
   const side = stubSide();

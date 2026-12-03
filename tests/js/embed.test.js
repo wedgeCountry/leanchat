@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isEmbedMode, applyEmbedMode } from "../../static/js/embed.js";
+import { isEmbedMode, applyEmbedMode } from "../../app/static/js/embed.js";
 
 test("isEmbedMode erkennt ?embed und ?embed=1, aber nicht aehnliche Namen/Werte", () => {
   assert.equal(isEmbedMode("?embed=1"), true);

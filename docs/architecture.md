@@ -31,7 +31,7 @@ app/                  FastAPI backend (uvicorn)
   services/sse.py     SSE-Parsing/-Serialisierung (parse_sse_data, parse_sse_buffer, SseParser, sse_event); der LLM-Stream wird nicht gefiltert, alle Bloecke werden persistiert (Anzeige-Settings wirken clientseitig)
   services/ssrf.py    LlmUrlValidator / validate_llm_base_url (SSRF-Schutz fuer user-gesteuerte LLM-URLs)
   services/files.py   Upload-Verarbeitung (gestreamtes Lesen mit Byte-Cap, Kontingent, Expansion)
-static/               Frontend (statisch, ohne Build-Schritt)
+app/static/               Frontend (statisch, ohne Build-Schritt)
   index.html          schlanke Shell mit Partial-Platzhaltern
   partials/           eigene HTML-Dateien: side-panel, chat-window,
                       settings-overlay, model-overlay, session-settings-overlay,

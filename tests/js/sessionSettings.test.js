@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveSystemPrompt, pickSessionSettings } from "../../static/js/sessionSettings.js";
-import { SESSION_SETTING_KEYS } from "../../static/js/settingsKeys.js";
+import { resolveSystemPrompt, pickSessionSettings } from "../../app/static/js/sessionSettings.js";
+import { SESSION_SETTING_KEYS } from "../../app/static/js/settingsKeys.js";
 
 test("resolveSystemPrompt: nicht-leerer Session-Prompt gewinnt ueber den globalen Prompt", () => {
   assert.equal(resolveSystemPrompt({ system_prompt: "global" }, { system_prompt: "session" }), "session");

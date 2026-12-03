@@ -30,8 +30,8 @@ globalThis.history = {
 const listeners = {};
 globalThis.window = { addEventListener: (ev, fn) => (listeners[ev] ||= []).push(fn) };
 
-const { state, setActiveId } = await import("../../static/js/state.js");
-const { viewPath, sessionIdFromPath, pushView, replaceView, initViewHistory } = await import("../../static/js/visits.js");
+const { state, setActiveId } = await import("../../app/static/js/state.js");
+const { viewPath, sessionIdFromPath, pushView, replaceView, initViewHistory } = await import("../../app/static/js/visits.js");
 
 test("viewPath kodiert die aktive Session als URL-Pfad", () => {
   state.sessions = [{ id: "s1", name: "A", ts: 1 }];

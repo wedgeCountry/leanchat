@@ -38,7 +38,7 @@ test("initPartials loads each placeholder and replaces it with the partial conte
     return { ok: true, text: async () => "<div>panel</div>" };
   };
 
-  const { initPartials } = await import("../../static/js/html.js");
+  const { initPartials } = await import("../../app/static/js/html.js");
   await initPartials();
   assert.deepEqual(el.replacedWith, [{ node: "<div>panel</div>" }]);
 });
@@ -51,12 +51,12 @@ test("initPartials throws when a partial cannot be loaded", async () => {
   };
   globalThis.fetch = async () => ({ ok: false, status: 404 });
 
-  const { initPartials } = await import("../../static/js/html.js");
+  const { initPartials } = await import("../../app/static/js/html.js");
   await assert.rejects(initPartials(), /Partial nicht geladen/);
 });
 
 test("side-panel partial ist ab dem ersten Render eingeklappt (kein Aufflackern beim Laden/Refresh)", () => {
-  const partial = readFileSync(fileURLToPath(new URL("../../static/partials/side-panel.html", import.meta.url)), "utf-8");
+  const partial = readFileSync(fileURLToPath(new URL("../../app/static/partials/side-panel.html", import.meta.url)), "utf-8");
   const aside = partial.match(/<aside[^>]*>/);
   assert.ok(aside, "side-panel.html enthaelt ein <aside>");
   assert.match(aside[0], /id="side"/);
