@@ -1,32 +1,24 @@
-"""Example consumer app: serve the static frontend shipped inside the wheel, behind a login.
+"""Example consumer app: serve the static frontend shipped inside the wheel.
 
 Build the wheel in the repo root (python -m build), create a venv, install the
 wheel plus the requirements next to this file, then run from this directory:
 
     uvicorn main:app --host 127.0.0.1 --port 8000
 
-Credentials come from EXAMPLE_USER / EXAMPLE_PASSWORD (default admin/admin;
-override via env vars - this is a demo, run it on loopback only).
-
-The KI-Chat overlay button talks to an OpenAI-compatible LLM configured via
-EXAMPLE_LLM_BASE_URL / EXAMPLE_LLM_API_KEY / EXAMPLE_LLM_MODEL.
+Run it on loopback only. The KI-Chat overlay button talks to an
+OpenAI-compatible LLM configured via EXAMPLE_LLM_BASE_URL / EXAMPLE_LLM_API_KEY
+/ EXAMPLE_LLM_MODEL.
 """
 
 import os
-from collections.abc import Awaitable, Callable
 from importlib.resources import as_file, files
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, Form, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from itsdangerous import BadSignature, URLSafeSerializer
 from pydantic import BaseModel
-
-USER = os.environ.get("EXAMPLE_USER", "admin")
-PASSWORD = os.environ.get("EXAMPLE_PASSWORD", "admin")
-serializer = URLSafeSerializer(os.environ.get("EXAMPLE_SECRET", "dev-only-secret"))
 
 LLM_BASE_URL = os.environ.get("EXAMPLE_LLM_BASE_URL", "").rstrip("/")
 LLM_API_KEY = os.environ.get("EXAMPLE_LLM_API_KEY", "")
@@ -36,51 +28,10 @@ HERE = Path(__file__).resolve().parent
 
 app = FastAPI(title="leanchat static-from-wheel example")
 
-LOGIN_PAGE = """<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8" /><title>Login</title></head>
-<body>
-<h1>Login</h1>
-{error}
-<form method="post" action="/login">
-  <label>User <input name="username" autocomplete="username" /></label>
-  <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
-  <button type="submit">Sign in</button>
-</form>
-</body>
-</html>"""
-
 WIDGET_INJECT = (
     '<link rel="stylesheet" href="/example-widget.css" />\n'
     '<script type="module" src="/example-widget.js"></script>\n'
 )
-
-
-@app.middleware("http")
-async def require_login(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-    if request.url.path in ("/login", "/healthz"):
-        return await call_next(request)
-    try:
-        session = serializer.loads(request.cookies.get("session", ""))
-    except BadSignature:
-        session = None
-    if not session or session.get("user") != USER:
-        return RedirectResponse("/login", status_code=303)
-    return await call_next(request)
-
-
-@app.get("/login", include_in_schema=False)
-def login_page() -> HTMLResponse:
-    return HTMLResponse(LOGIN_PAGE.format(error=""))
-
-
-@app.post("/login", include_in_schema=False)
-def login(username: str = Form(), password: str = Form()) -> Response:
-    if username != USER or password != PASSWORD:
-        return HTMLResponse(LOGIN_PAGE.format(error="<p>Invalid credentials</p>"), status_code=401)
-    response = RedirectResponse("/", status_code=303)
-    response.set_cookie("session", serializer.dumps({"user": USER}), httponly=True)
-    return response
 
 
 @app.get("/healthz", include_in_schema=False)
