@@ -1,37 +1,56 @@
-"""Example consumer app: serve the static frontend shipped inside the wheel.
+"""Example consumer app: embed the LeanChat chat panel from the installed wheel.
 
 Build the wheel in the repo root (python -m build), create a venv, install the
 wheel plus the requirements next to this file, then run from this directory:
 
     uvicorn main:app --host 127.0.0.1 --port 8000
 
-Run it on loopback only. The KI-Chat overlay button talks to an
-OpenAI-compatible LLM configured via EXAMPLE_LLM_BASE_URL / EXAMPLE_LLM_API_KEY
-/ EXAMPLE_LLM_MODEL.
+The example page at / has a floating "KI" button that opens the LeanChat chat
+panel in an overlay iframe (/s/?embed=1, the app's embed mode). The wheel's
+own FastAPI app (app.main:app) is mounted at / as fallback, so /api/*, /s/*
+and the static assets all come from the wheel.
+
+The example is self-contained: on first start it creates its own .env from
+env-example next to this file and uses its own database in ./data (override
+with LEANCHAT_DATA_DIR) - nothing is written to the repo root or site-packages.
+Run it on loopback only; the app has no authentication.
 """
 
+import asyncio
 import os
-from importlib.resources import as_file, files
 from pathlib import Path
 
-import httpx
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from fastapi.responses import FileResponse
 
-LLM_BASE_URL = os.environ.get("EXAMPLE_LLM_BASE_URL", "").rstrip("/")
-LLM_API_KEY = os.environ.get("EXAMPLE_LLM_API_KEY", "")
-LLM_MODEL = os.environ.get("EXAMPLE_LLM_MODEL", "gpt-4o-mini")
+from app.config import ensure_env_file, load_env_file
 
 HERE = Path(__file__).resolve().parent
 
-app = FastAPI(title="leanchat static-from-wheel example")
+# Eigenes .env und eigene Datenbank: muss vor dem Import von app.main stehen,
+# das beim Import bootstrap_env()/load_config() ausfuehrt.
+os.environ.setdefault("LEANCHAT_DATA_DIR", str(HERE / "data"))
+ensure_env_file(HERE / ".env", HERE / "env-example")
+load_env_file(HERE / ".env")
 
-WIDGET_INJECT = (
-    '<link rel="stylesheet" href="/example-widget.css" />\n'
-    '<script type="module" src="/example-widget.js"></script>\n'
-)
+from app.main import app as leanchat_app  # noqa: E402
+from app.services.settings import to_db  # noqa: E402
+
+
+async def _preset_display_settings() -> None:
+    # Anzeige-Settings des Beispiels auf "aus": Reasoning- und Tool-Bubbles rendert
+    # das eingebettete Chat-Panel nicht (visibility.js); in die DB landen sie trotzdem.
+    # Nur fehlende Keys setzen - eine eigene Wahl bleibt erhalten.
+    store = leanchat_app.state.store
+    current = await store.get_user_settings(leanchat_app.state.user)
+    missing = {key: to_db(False) for key in ("show_reasoning", "show_tool_output") if key not in current}
+    if missing:
+        await store.update_user_settings(leanchat_app.state.user, missing)
+
+
+asyncio.run(_preset_display_settings())
+
+app = FastAPI(title="leanchat embed example")
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -39,55 +58,19 @@ def healthz() -> dict[str, bool]:
     return {"ok": True}
 
 
-def _render_index() -> HTMLResponse:
-    index = (files("app") / "static" / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(index.replace("</body>", WIDGET_INJECT + "</body>"))
-
-
 @app.get("/", include_in_schema=False)
-def root() -> HTMLResponse:
-    return _render_index()
+def root() -> FileResponse:
+    return FileResponse(HERE / "index.html")
 
 
-@app.get("/s/{sid:path}", include_in_schema=False)
-def session_page(sid: str) -> HTMLResponse:
-    return _render_index()
+@app.get("/example.js", include_in_schema=False)
+def example_js() -> FileResponse:
+    return FileResponse(HERE / "example.js")
 
 
-@app.get("/example-widget.js", include_in_schema=False)
-def widget_js() -> FileResponse:
-    return FileResponse(HERE / "widget.js")
+@app.get("/example.css", include_in_schema=False)
+def example_css() -> FileResponse:
+    return FileResponse(HERE / "example.css")
 
 
-@app.get("/example-widget.css", include_in_schema=False)
-def widget_css() -> FileResponse:
-    return FileResponse(HERE / "widget.css")
-
-
-class ChatIn(BaseModel):
-    message: str
-    history: list[dict[str, str]] = []
-
-
-@app.post("/api/example-chat", include_in_schema=False)
-async def example_chat(payload: ChatIn) -> JSONResponse:
-    if not LLM_BASE_URL:
-        return JSONResponse({"detail": "LLM nicht konfiguriert: EXAMPLE_LLM_BASE_URL fehlt"}, status_code=503)
-    messages = payload.history + [{"role": "user", "content": payload.message}]
-    headers = {"Authorization": f"Bearer {LLM_API_KEY}"} if LLM_API_KEY else {}
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            upstream = await client.post(
-                f"{LLM_BASE_URL}/chat/completions",
-                json={"model": LLM_MODEL, "messages": messages, "stream": False},
-                headers=headers,
-            )
-        upstream.raise_for_status()
-        reply = upstream.json()["choices"][0]["message"]["content"]
-    except Exception:
-        return JSONResponse({"detail": "LLM-Upstream-Fehler"}, status_code=502)
-    return JSONResponse({"reply": reply})
-
-
-with as_file(files("app") / "static") as static_path:
-    app.mount("/", StaticFiles(directory=static_path, html=True), name="static")
+app.mount("/", leanchat_app, name="leanchat")

@@ -1,0 +1,10 @@
+# .env des Example-Apps: wird beim ersten Start als .env in dieses Verzeichnis
+# kopiert und von dort geladen (eigenstaendig - Repo-Root und site-packages
+# bleiben unberuehrt). Alle LEANCHAT_*-Variablen der App gelten, siehe
+# env-example im Repo-Root; die Datenbank liegt in ./data (LEANCHAT_DATA_DIR).
+
+# --- LLM-Endpunkt (OpenAI-kompatibel) ---
+LEANCHAT_LLM_HOST=127.0.0.1
+LEANCHAT_LLM_PORT=1234
+LEANCHAT_API_KEY=
+LEANCHAT_MODEL=gpt-4o-mini

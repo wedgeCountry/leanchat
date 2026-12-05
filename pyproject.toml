@@ -30,7 +30,7 @@ dev = [
 packages = ["app", "app.db", "app.routers", "app.services"]
 
 [tool.setuptools.package-data]
-app = ["static/*", "static/css/*", "static/js/*", "static/partials/*"]
+app = ["static/*", "static/css/*", "static/js/*", "static/partials/*", "db/*.sql"]
 
 [tool.ruff]
 line-length = 140

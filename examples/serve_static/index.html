@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+<title>LeanChat</title>
+<link rel="stylesheet" href="/css/colors.css" />
+<link rel="stylesheet" href="/css/base.css" />
+<link rel="stylesheet" href="/css/components.css" />
+<link rel="stylesheet" href="/css/bubbles.css" />
+<link rel="stylesheet" href="/css/responsive.css" />
+<link rel="stylesheet" href="/example.css" />
+</head>
+<body>
+
+<header id="header">
+  <div class="title" id="headerTitle" data-testid="header-title">Example application</div>
+</header>
+
+<div id="main" data-testid="main">
+  This is an example app! Click on the ai chat button on the bottom on the right hand side!
+</div>
+
+<button id="ki-fab" type="button" data-testid="ki-fab" title="KI-Chat öffnen">KI</button>
+<div id="ki-overlay" class="hidden" data-testid="ki-overlay">
+  <div id="ki-panel">
+    <div id="ki-header">
+      <span>KI-Chat</span>
+      <button id="ki-close" type="button" data-testid="ki-close" title="Schließen">×</button>
+    </div>
+    <iframe id="ki-frame" data-testid="ki-frame" title="KI-Chat"></iframe>
+  </div>
+</div>
+
+<script type="module" src="/example.js"></script>
+</body>
+</html>
