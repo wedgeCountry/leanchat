@@ -1054,3 +1054,63 @@ test("send(): Rollback bei Server-Fehler - Text und Anhaenge landen zurueck im C
     h.restore();
   }
 });
+test("applySseState: state-Event ersetzt vollstaendig bei hoeherem seq", async () => {
+  const { applySseState } = await import("../../app/static/js/chat.js");
+  const cur = { seq: 1, messages: [{ id: 1, role: "user", text: "alt", ts: 100 }] };
+  const next = applySseState({ type: "state", seq: 2, messages: [{ id: 2, role: "assistant", text: "neu", ts: 200 }] }, cur);
+  assert.equal(next.seq, 2);
+  assert.deepEqual(next.messages.map((m) => m.id), [2]);
+  assert.equal(applySseState({ type: "state", seq: 1, messages: [] }, next), next, "veraltetes seq wird verworfen");
+});
+
+test("applySseState: chunk-Events applizieren nur Fragmente auf die Live-Bubble", async () => {
+  const { applySseState } = await import("../../app/static/js/chat.js");
+  let cur = applySseState({ type: "state", seq: 1, messages: [{ id: 1, role: "user", text: "Frage", ts: 100 }] }, null);
+  cur = applySseState({ type: "chunk", seq: 2, chunks: [{ kind: "message", text: "Teil A ", append: true, new_block: true }] }, cur);
+  cur = applySseState({ type: "chunk", seq: 3, chunks: [{ kind: "message", text: "Teil B", append: true, new_block: false }] }, cur);
+  const live = cur.messages[cur.messages.length - 1];
+  assert.equal(live.id, null, "Live-Bubble bleibt id=null");
+  assert.equal(live.text, "Teil A Teil B", "Fragmente werden angehängt, nicht der ganze Block neu gesendet");
+  // Typwechsel -> neue Bubble
+  cur = applySseState({ type: "chunk", seq: 4, chunks: [{ kind: "toolcall", text: "f({})", append: false, new_block: true }] }, cur);
+  assert.equal(cur.messages.length, 3);
+  assert.equal(cur.messages[2].type, "toolcall");
+  assert.equal(cur.messages[2].text, "f({})");
+});
+
+test("syncFromManifest: laedt nur Messages mit divergierendem ts einzeln nach", async () => {
+  const { syncFromManifest } = await import("../../app/static/js/chat.js");
+  const savedFetch = globalThis.fetch;
+  const savedMessages = state.messages;
+  const savedSid = state.messagesSid;
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    fetched.push(url);
+    if (url === "/api/sessions/s1/messages/2")
+      return { ok: true, status: 200, json: async () => ({ id: 2, role: "assistant", type: "message", text: "neu", ts: 200, in_context: true }), text: async () => "" };
+    throw new Error("unerwarteter fetch: " + url);
+  };
+  state.messages = [
+    { id: 1, role: "user", text: "Frage", ts: 100 },
+    { id: 2, role: "assistant", text: "alt", ts: 150 },
+    { id: 3, role: "assistant", text: "weg", ts: 160 },
+  ];
+  state.messagesSid = "s1";
+  try {
+    await syncFromManifest("s1", {
+      id: "s1",
+      messages: [
+        { id: 1, ts: 100, generating: false },
+        { id: 2, ts: 200, generating: false },
+        { id: null, ts: 0, generating: true },
+      ],
+    });
+    assert.deepEqual(fetched, ["/api/sessions/s1/messages/2"], "nur die divergente Message wird nachgeladen");
+    assert.deepEqual(state.messages.map((m) => [m.id, m.text]), [[1, "Frage"], [2, "neu"]], "id 3 fehlt im Manifest -> entfernt, id 2 aktualisiert");
+    assert.equal(state.messagesSid, "s1");
+  } finally {
+    globalThis.fetch = savedFetch;
+    state.messages = savedMessages;
+    state.messagesSid = savedSid;
+  }
+});

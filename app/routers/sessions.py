@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from ..config import AppConfig
 from ..deps import get_config, get_current_user, get_message_service, get_store
-from ..models import AttachmentOut, MessageIn, MessageOut, MessagePatch, SessionDetail, SessionIn, SessionOut, SessionRename, SessionSettingsIn, SessionSettingsOut
+from ..domain import Message
+from ..models import AttachmentOut, LiveMessageOut, MessageIn, MessageOut, MessagePatch, SessionDetail, SessionIn, SessionManifestOut, SessionOut, SessionRename, SessionSettingsIn, SessionSettingsOut
 from ..services.files import process_upload, read_upload_capped
 from ..services.settings import SESSION_CLEARABLE_WITH_EMPTY, SESSION_SETTING_KEYS
 from ..services.chat import MessageService
@@ -44,6 +45,19 @@ async def get_session(sid: str, user: UserIdentity = Depends(get_current_user), 
         messages=[MessageOut.model_validate(m.model_dump()) for m in messages],
         settings=_session_settings_out(sid, session_settings),
     )
+
+
+@router.get("/{sid}/manifest", response_model=SessionManifestOut)
+async def get_session_manifest(
+    sid: str,
+    user: UserIdentity = Depends(get_current_user),
+    service: MessageService = Depends(get_message_service),
+) -> SessionManifestOut:
+    """Leichtes Sync-Manifest (id, ts, generating pro Message) fuer den Poll - ohne Message-Inhalte."""
+    man = await service.manifest(user, sid)
+    if man is None:
+        raise SessionNotFound(sid)
+    return SessionManifestOut.model_validate(man)
 
 
 @router.get("/{sid}/settings", response_model=SessionSettingsOut)
@@ -86,6 +100,37 @@ async def rename_session(
 @router.delete("/{sid}", status_code=204)
 async def delete_session(sid: str, user: UserIdentity = Depends(get_current_user), store: UserStoreProtocol = Depends(get_store)) -> None:
     await store.delete_session(user, sid)
+
+
+@router.get("/{sid}/messages/generating", response_model=LiveMessageOut)
+async def get_generating_message(
+    sid: str,
+    user: UserIdentity = Depends(get_current_user),
+    store: UserStoreProtocol = Depends(get_store),
+    service: MessageService = Depends(get_message_service),
+) -> LiveMessageOut:
+    """Aktueller offener Stream-Block der laufenden Generierung (Poll-Fallback ohne SSE)."""
+    if not await store.session_exists(user, sid):
+        raise SessionNotFound(sid)
+    live = service.live_message(user, sid)
+    if live is None:
+        raise HTTPException(status_code=404, detail="Keine laufende Generierung")
+    seq, msg = live
+    return LiveMessageOut(seq=seq, message=Message.model_validate(msg.model_dump()))
+
+
+@router.get("/{sid}/messages/{mid}", response_model=MessageOut)
+async def get_message(
+    sid: str,
+    mid: int,
+    user: UserIdentity = Depends(get_current_user),
+    store: UserStoreProtocol = Depends(get_store),
+) -> MessageOut:
+    """Einzelne persistierte Message (Delta-Sync: nur bei divergierendem ts nachladen)."""
+    msg = await store.get_message(user, sid, mid)
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Nachricht nicht gefunden")
+    return MessageOut.model_validate(msg.model_dump())
 
 
 @router.post("/{sid}/messages", response_model=MessageOut, status_code=201)
