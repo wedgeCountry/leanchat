@@ -61,6 +61,26 @@ class SessionDetail(SessionOut):
     settings: SessionSettingsOut = Field(default_factory=SessionSettingsOut)
 
 
+class MessageMetaOut(BaseModel):
+    # Leichtes Manifest pro Message: id=None kennzeichnet die Live-Message (offener Stream-Block)
+    id: int | None = None
+    ts: int
+    generating: bool = False
+
+
+class SessionManifestOut(SessionOut):
+    """Leichtes Sync-Manifest: Session-Flags + (id, ts, generating) pro Message, ohne Inhalte."""
+
+    messages: list[MessageMetaOut] = Field(default_factory=list)
+
+
+class LiveMessageOut(BaseModel):
+    """Aktueller offener Stream-Block einer laufenden Generierung (Poll-Fallback ohne SSE)."""
+
+    seq: int
+    message: Message
+
+
 class VisitIn(BaseModel):
     """Serverseitig gemerkter Seitenaufruf (z. B. In-App-View "/#s/<id>" der SPA)."""
 

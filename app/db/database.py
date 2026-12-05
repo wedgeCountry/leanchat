@@ -251,6 +251,21 @@ def q_get_message(con: sqlite3.Connection, mid: int) -> MessageRow | None:
     return _row_to_message(row) if row else None
 
 
+def q_get_message_in_session(con: sqlite3.Connection, sid: str, mid: int) -> MessageRow | None:
+    row = con.execute("SELECT * FROM messages WHERE id = ? AND session_id = ?", (mid, sid)).fetchone()
+    return _row_to_message(row) if row else None
+
+
+def q_list_message_meta(con: sqlite3.Connection, sid: str) -> list[tuple[int, int]]:
+    """Leichtes Manifest (id, created_at) aller Messages einer Session - ohne Text/Attachments."""
+    rows = con.execute(
+        "SELECT id, created_at FROM messages WHERE session_id = ? "
+        "ORDER BY (role = 'system') DESC, created_at ASC, id ASC",
+        (sid,),
+    ).fetchall()
+    return [(r["id"], r["created_at"]) for r in rows]
+
+
 # msg/patch kommen teils als model_dump() (dict[str, Any]) aus den Routern, teils als
 # MessageInput aus MessageService - Mapping deckt beides ab.
 def q_add_message(con: sqlite3.Connection, sid: str, msg: Mapping[str, Any]) -> MessageRow:

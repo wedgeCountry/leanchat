@@ -180,12 +180,10 @@ def test_generation_live_messages_get_persisted_ids(svc, store, user, monkeypatc
         return sid, state, events, detail
 
     sid, state, events, detail = asyncio.run(main())
-    live_seen = any(
-        any(m["id"] is None and m["role"] == "assistant" and "Teil A" in m["text"] for m in e["messages"])
-        for e in events
-        if e["type"] == "state"
+    frags = [c for e in events if e and e["type"] == "chunk" for c in e["chunks"]]
+    assert any(c["kind"] == "message" and c["text"] == "Teil A " and c["append"] for c in frags), (
+        "Live-Fragment muss als chunk-Event sichtbar sein, bevor der Block persistiert ist"
     )
-    assert live_seen, "Live-Message (id=null) muss in state-Events sichtbar sein, bevor sie persistiert ist"
     assistant = [m for m in state.messages if m.role == "assistant"]
     assert len(assistant) == 1 and assistant[0].id is not None and assistant[0].text == "Teil A Teil B"
     assert any(m.role == "assistant" and m.text == "Teil A Teil B" for m in detail[1]), "finaler Stand ist persistiert"
@@ -242,3 +240,46 @@ def test_subscriber_queue_bounded_drop_oldest_keeps_done_sentinel(svc, store, us
         assert drained[-1] is None, "done-Sentinel ueberlebt die volle Queue"
 
     asyncio.run(main())
+
+
+def test_manifest_marks_live_block_as_generating(svc, store, user, monkeypatch):
+    """Manifest: persistierte Messages als (id, ts, generating=false), der offene Live-Block
+    der laufenden Generierung zusaetzlich als {id: null, ts: 0, generating: true}."""
+    release = asyncio.Event()
+
+    async def fake_stream(*args, **kwargs):
+        yield _sse({"content": "A"})
+        await release.wait()
+        yield _sse({"content": "B"})
+
+    monkeypatch.setattr("app.services.chat.stream_completion", fake_stream)
+
+    async def main():
+        sid = (await store.create_session(user, "S")).id
+        await svc.add_message(user, sid, MessageIn(role="user", text="Frage"))
+        task = asyncio.create_task(svc.generate(user, sid, "http://llm.test/v1", "k", {"messages": []}))
+        while not svc.is_running(user, sid):
+            await asyncio.sleep(0.01)
+        await store.set_generating(user, sid, True)  # direkter generate()-Lauf setzt das DB-Flag nicht
+        while not any(m.id is None for m in svc._sessions[svc._key(user, sid)].messages):
+            await asyncio.sleep(0.01)
+        man = await svc.manifest(user, sid)
+        live = svc.live_message(user, sid)
+        live_snapshot = (live[0], live[1].id, live[1].text) if live else None  # vor release kopieren (Referenz mutiert)
+        release.set()
+        await asyncio.wait_for(task, timeout=5)
+        man_after = await svc.manifest(user, sid)
+        return man, live_snapshot, man_after
+
+    man, live_snapshot, man_after = asyncio.run(main())
+    assert man["generating"] is True
+    assert man["messages"][0]["id"] is not None and man["messages"][0]["generating"] is False
+    assert man["messages"][-1] == {"id": None, "ts": 0, "generating": True}
+    assert live_snapshot is not None and live_snapshot[1] is None and live_snapshot[2] == "A"
+    assert man_after["generating"] is False
+    assert man_after["messages"] and all(m["id"] is not None and m["generating"] is False for m in man_after["messages"])
+
+
+def test_manifest_unknown_session_is_none(svc, user):
+    assert asyncio.run(svc.manifest(user, "unbekannt")) is None
+    assert svc.live_message(user, "unbekannt") is None

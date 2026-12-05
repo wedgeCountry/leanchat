@@ -296,3 +296,34 @@ def test_message_stays_unchanged_after_cross_session_access_attempts(client, aut
     )
     detail = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()
     assert [msg["text"] for msg in detail["messages"]] == ["Geheim"]
+
+
+def test_session_manifest_lists_message_meta_without_content(client, auth_headers):
+    s = _create_session(client, auth_headers)
+    m1 = client.post(f"/api/sessions/{s['id']}/messages", json={"role": "user", "text": "Hallo"}, headers=auth_headers).json()
+    m2 = client.post(f"/api/sessions/{s['id']}/messages", json={"role": "assistant", "text": "Hi"}, headers=auth_headers).json()
+    res = client.get(f"/api/sessions/{s['id']}/manifest", headers=auth_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["id"] == s["id"] and body["generating"] is False
+    assert body["messages"] == [
+        {"id": m1["id"], "ts": m1["ts"], "generating": False},
+        {"id": m2["id"], "ts": m2["ts"], "generating": False},
+    ]
+    assert "text" not in body["messages"][0], "Manifest enthaelt keine Message-Inhalte"
+
+
+def test_get_single_message_and_404s(client, auth_headers):
+    s = _create_session(client, auth_headers)
+    s2 = _create_session(client, auth_headers, "Zwei")
+    m = client.post(f"/api/sessions/{s['id']}/messages", json={"role": "user", "text": "Hallo Welt"}, headers=auth_headers).json()
+
+    res = client.get(f"/api/sessions/{s['id']}/messages/{m['id']}", headers=auth_headers)
+    assert res.status_code == 200 and res.json()["text"] == "Hallo Welt"
+    # Message anderer Session / unbekannter id -> 404
+    assert client.get(f"/api/sessions/{s2['id']}/messages/{m['id']}", headers=auth_headers).status_code == 404
+    assert client.get(f"/api/sessions/{s['id']}/messages/9999", headers=auth_headers).status_code == 404
+    # ohne laufende Generierung -> 404
+    assert client.get(f"/api/sessions/{s['id']}/messages/generating", headers=auth_headers).status_code == 404
+    # unbekannte Session -> 404
+    assert client.get("/api/sessions/unknown/manifest", headers=auth_headers).status_code == 404

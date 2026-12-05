@@ -256,9 +256,9 @@ def test_generate_passes_stream_contract_through(svc, store, user, monkeypatch):
     assert seen["abort_is_generation"] is True
 
 
-def test_sse_stream_yields_state_events_with_rising_seq_then_done(svc, store, user, monkeypatch):
-    """SSE-Protokoll des Service: initialer state-Snapshot, dann pro Chunk ein state-Event
-    mit steigendem seq, am Ende genau ein done-Event (danach endet der Stream)."""
+def test_sse_stream_yields_state_snapshot_then_chunk_events_then_done(svc, store, user, monkeypatch):
+    """SSE-Protokoll des Service: initialer state-Snapshot, dann pro Chunk ein chunk-Event
+    mit nur dem neuen Fragment und steigendem seq, am Ende genau ein done-Event."""
     release = asyncio.Event()
 
     async def fake_stream(*args, **kwargs):
@@ -289,12 +289,16 @@ def test_sse_stream_yields_state_events_with_rising_seq_then_done(svc, store, us
 
     events = asyncio.run(main())
     assert events[-1] == {"type": "done"}
-    states = events[:-1]
-    assert states and all(e["type"] == "state" for e in states)
-    seqs = [e["seq"] for e in states]
+    body = events[:-1]
+    assert body[0]["type"] == "state", "erstes Event ist der Voll-Snapshot beim Connect"
+    seqs = [e["seq"] for e in body]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), f"seq strikt steigend: {seqs}"
-    last = states[-1]["messages"]
-    assert last and last[-1]["role"] == "assistant" and last[-1]["text"] == "AB" and last[-1]["id"] is not None
+    chunks = [e for e in body if e["type"] == "chunk"]
+    assert chunks, "pro Chunk wird ein chunk-Event publiziert"
+    frags = [c["text"] for e in chunks for c in e["chunks"]]
+    # "A" wurde vor dem Subscribe gefüttert und steckt im initialen state-Snapshot
+    assert body[0]["messages"] and body[0]["messages"][-1]["text"] == "A"
+    assert frags == ["B"], f"nur die neuen Fragmente werden uebertragen: {frags}"
 
 
 def test_persist_batches_and_rows_mapping(svc, store, user, monkeypatch):

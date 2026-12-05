@@ -39,14 +39,36 @@ export function abortStream() {
 let sseState = null; // { seq, messages, sid } — letzter Stand aus der Service-Layer
 let liveStream = null;
 
-// Reines Merge (testbar): state-Event uebernehmen, wenn seq neuer; veraltete Events verwerfen.
+// Reines Merge (testbar): state-Event (Voll-Snapshot) uebernehmen, chunk-Event (nur neue
+// Fragmente) auf die Live-Bubble applizieren; jeweils nur wenn seq neuer.
 export function applySseState(ev, cur) {
-  if (!ev || ev.type !== "state" || typeof ev.seq !== "number") return cur;
+  if (!ev || typeof ev.seq !== "number") return cur;
   if (cur && ev.seq <= cur.seq) return cur;
-  const messages = normalizeMessages(ev.messages || []).map((m) =>
-    m.id == null && !m.ts ? { ...m, ts: Date.now() } : m // Live-Messages (ts=0) ans Ende sortieren
+  if (ev.type === "state") {
+    const messages = normalizeMessages(ev.messages || []).map((m) =>
+      m.id == null && !m.ts ? { ...m, ts: Date.now() } : m // Live-Messages (ts=0) ans Ende sortieren
+    );
+    return { seq: ev.seq, messages };
+  }
+  if (ev.type === "chunk") {
+    const base = cur ? [...cur.messages] : normalizeMessages(state.messages || []);
+    for (const c of ev.chunks || []) applyChunk(base, c);
+    return { seq: ev.seq, messages: base };
+  }
+  return cur;
+}
+
+// Ein Stream-Fragment anwenden: append auf die offene Live-Bubble, neue Bubble bei
+// new_block/Typwechsel. Tool-Bloecke kommen als Volltext (append=false, serverseitig gerendert).
+export function applyChunk(messages, c) {
+  const live = messages.length ? messages[messages.length - 1] : null;
+  if (!c.new_block && live && live.id == null && live.type === c.kind) {
+    live.text = c.append ? live.text + c.text : c.text;
+    return;
+  }
+  messages.push(
+    normalizeMessage({ id: null, role: "assistant", type: c.kind, text: c.text || "", in_context: c.kind !== "reasoning", ts: Date.now() })
   );
-  return { seq: ev.seq, messages };
 }
 
 // Die Ansicht folgt dem SSE-Stand, solange einer zur aktiven Session vorliegt — auch kurz
@@ -764,35 +786,67 @@ const POLL_MS = 1200;
 let pollTimer = null;
 let pollInFlight = false;
 
+// Manifest-Sync: das Manifest traegt nur (id, ts, generating) pro Message - nur Messages
+// mit divergierendem ts werden einzeln nachgeladen; danach ist der Client-Stand aktuell.
+export async function syncFromManifest(sid, man) {
+  const prevById = new Map(state.messages.filter((m) => m.id != null).map((m) => [m.id, m]));
+  const next = [];
+  for (const meta of man.messages || []) {
+    if (meta.generating || meta.id == null) continue; // Live-Block kommt per SSE-Chunk bzw. Poll
+    const cur = prevById.get(meta.id);
+    if (cur && (cur.ts ?? 0) === meta.ts) next.push(cur);
+    else next.push(normalizeMessage(await api.get(`/sessions/${sid}/messages/${meta.id}`)));
+  }
+  state.messages = next;
+  state.messagesSid = sid;
+}
+
 export async function pollOnce() {
   if (pollInFlight) return;
   pollInFlight = true;
   try {
     await loadSessions().catch(() => {});
     const s = activeSession();
-    let refreshed = false;
+    const generating = !!s?.generating;
+    if (generating && s && !liveStream) openLiveStream(s);
+    let synced = false;
     if (s) {
       try {
-        const detail = await api.get(`/sessions/${s.id}`);
-        const msgs = normalizeMessages(detail.messages);
-        state.messages = msgs;
-        state.messagesSid = s.id;
-        refreshed = true;
+        if (state.messagesSid !== s.id || state.messages.length === 0) {
+          // Voller Stand nur bei Session-Wechsel/erstem Laden - nie im Poll-Loop
+          const detail = await api.get(`/sessions/${s.id}`);
+          state.messages = normalizeMessages(detail.messages);
+          state.messagesSid = s.id;
+        } else {
+          await syncFromManifest(s.id, await api.get(`/sessions/${s.id}/manifest`));
+        }
+        synced = true;
       } catch {}
     }
-    const generating = !!s?.generating;
+    // Ohne offenen SSE-Stream (z. B. Verbindungsabbruch): Chunks der generierenden
+    // Message direkt pollen (replace auf die Live-Bubble)
+    if (generating && s && !liveStream) {
+      try {
+        const live = await api.get(`/sessions/${s.id}/messages/generating`);
+        const merged = applySseState(
+          { type: "chunk", seq: live.seq, chunks: [{ kind: live.message.type, text: live.message.text, append: false, new_block: false }] },
+          sseState
+        );
+        if (merged !== sseState) sseState = { ...merged, sid: s.id };
+      } catch {}
+    }
     setStreamingUI(generating);
-    // z. B. nach Reload waehrend laufender Generierung: Live-Stream der Service-Layer abonnieren
-    if (generating && s && !liveStream) openLiveStream(s);
     if (!generating) {
       closeStreamSocket();
       // SSE-Stand erst verwerfen, wenn der Poll den persistierten Stand frisch gelesen
       // hat — sonst faellt die Ansicht nach Stream-Ende auf den aelteren Poll-Stand zurueck
-      if (refreshed) sseState = null;
+      if (synced) sseState = null;
     }
     const view = viewMessages();
     if (JSON.stringify(view) !== JSON.stringify(lastMessages)) renderChat(view);
-    if (state.sessions.some((x) => x.generating)) ensurePolling();
+    // Poll-Loop nur solange die *offene* Session generiert - eine Generierung im
+    // Hintergrund darf ein idle Tab nicht zum Dauer-Poll zwingen
+    if (s?.generating) ensurePolling();
     else stopPolling();
   } finally {
     pollInFlight = false;
