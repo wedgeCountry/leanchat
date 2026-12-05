@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Awaitable, Callable
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -19,7 +20,7 @@ from .services.store import AttachmentQuotaExceeded, LlmModelNotFound, MessageNo
 from .services.voice import VoiceServiceUnavailable, VoiceUpstreamError
 from .visit_stack import VisitStackMiddleware, VisitStackStore
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+STATIC_DIR = Path(str(files("app") / "static"))
 
 bootstrap_env()
 

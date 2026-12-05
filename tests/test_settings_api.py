@@ -131,7 +131,7 @@ def test_speech_mode_rejects_invalid_value(client, auth_headers):
 
 def test_frontend_bool_setting_keys_match_backend():
     """static/js/settingsKeys.js muss zu BOOL_SETTINGS passen (Single Source of Truth)."""
-    js = (REPO_ROOT / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")
+    js = (REPO_ROOT / "app" / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")
     keys_block, defaults_block = js.split("export const BOOL_SETTING_DEFAULTS")
     keys = re.findall(r'"([a-z_]+)"', keys_block)
     assert keys == list(BOOL_SETTINGS)
@@ -143,7 +143,7 @@ def test_frontend_session_setting_keys_match_backend():
     """static/js/settingsKeys.js: SESSION_SETTING_KEYS muss zu SESSION_SETTING_KEYS im Backend passen."""
     from app.services.settings import SESSION_SETTING_KEYS
 
-    js = (REPO_ROOT / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")
+    js = (REPO_ROOT / "app" / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")
     block = js.split("export const SESSION_SETTING_KEYS")[1].split("]")[0]
     keys = re.findall(r'"([a-z_]+)"', block)
     assert keys == list(SESSION_SETTING_KEYS)

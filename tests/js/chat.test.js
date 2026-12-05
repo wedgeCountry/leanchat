@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sortMessagesForRender, findLastUserMessage, hasMessagesAfter, applyLocalMessage, assignLocalMessageId, removeLocalMessage, removeLocalMessagesAfter, inheritedBubbleMode, onBubbleTap, initBubbleMenu, initBubbleSelectAll, closeBubbleCtxMenu, send, stopPolling } from "../../static/js/chat.js";
-import { state } from "../../static/js/state.js";
-import { speak, isSpeaking, stopSpeech } from "../../static/js/ttsDetectionService.js";
-import { setBubbleText } from "../../static/js/bubbles.js";
+import { sortMessagesForRender, findLastUserMessage, hasMessagesAfter, applyLocalMessage, assignLocalMessageId, removeLocalMessage, removeLocalMessagesAfter, inheritedBubbleMode, onBubbleTap, initBubbleMenu, initBubbleSelectAll, closeBubbleCtxMenu, send, stopPolling } from "../../app/static/js/chat.js";
+import { state } from "../../app/static/js/state.js";
+import { speak, isSpeaking, stopSpeech } from "../../app/static/js/ttsDetectionService.js";
+import { setBubbleText } from "../../app/static/js/bubbles.js";
 
 const lsStore = new Map();
 globalThis.localStorage = {

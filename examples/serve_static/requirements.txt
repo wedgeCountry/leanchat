@@ -1,0 +1,4 @@
+fastapi>=0.115
+uvicorn>=0.30
+# plus the wheel built from the repo root, e.g.:
+#   pip install ../../dist/leanchat-0.2.0-py3-none-any.whl

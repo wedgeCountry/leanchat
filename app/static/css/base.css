@@ -28,6 +28,8 @@ input,textarea{font:inherit;color:inherit}
 html.embed #header{display:none}
 html.embed #side{display:none}
 html.embed #main{height:100%}
+/* im Embed-Modus kein Session-Zahnrad im Chat-Panel */
+html.embed #sessionSettingsBtn{display:none}
 
 ::-webkit-scrollbar{width:8px}
 ::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:4px}
