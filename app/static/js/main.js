@@ -186,6 +186,7 @@ function initEvents() {
     // pushView() unten racen und die URL zuruecksetzen), dann View pushen.
     if (isMobileInput()) setSideHidden(true, false);
     pushView();
+    pollOnce(); // offene Session evtl. generierend -> SSE + Poll (re)starten
   });
   initViewHistory();
   // Zurueck aus dem Hintergrund: Server-Stand sofort abrufen, damit eine

@@ -83,6 +83,15 @@ class InMemoryUserStore(UserStoreProtocol):
             return None
         return row, [m.model_copy() for m in self._msgs(user, sid)], await self.get_session_settings(user, sid)
 
+    async def list_message_meta(self, user: UserIdentity, sid: str) -> list[tuple[int, int]]:
+        msgs = [m for m in self._msgs(user, sid) if m.id is not None]
+        msgs.sort(key=lambda m: (m.role != "system", m.ts, m.id or 0))
+        return [(m.id, m.ts) for m in msgs if m.id is not None]
+
+    async def get_message(self, user: UserIdentity, sid: str, mid: int) -> Message | None:
+        m = next((x for x in self._msgs(user, sid) if x.id == mid), None)
+        return m.model_copy() if m else None
+
     async def rename_session(self, user: UserIdentity, sid: str, name: str) -> Session:
         row = self._sess(user, sid)
         stripped = name.strip()

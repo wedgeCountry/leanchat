@@ -11,8 +11,10 @@ Quelle der Wahrheit: beim ersten Touch wird der Zustand aus dem Store geladen
 (``_hot``), nach dem TTL ohne Aktivitaet wird er evicted.
 
 Das Frontend streamt die Live-Daten per SSE (``GET /api/chat/stream/{sid}``, Events
-``state``/``done``/``idle``); die persistierten Messages kommen weiterhin ueber
-``GET /api/sessions/{sid}`` (Poll bleibt Quelle der Wahrheit fuer den persistierten Stand).
+``state`` beim Connect/bei Mutationen, ``chunk`` mit nur den neuen Fragmenten waehrend
+der Generierung, dann ``done``/``idle``); der Poll nutzt das leichte Manifest
+(``GET /api/sessions/{sid}/manifest`` + ``GET /api/sessions/{sid}/messages/{mid}`` bei
+divergierendem ts) und bleibt Quelle der Wahrheit fuer den persistierten Stand.
 """
 
 from __future__ import annotations
@@ -63,6 +65,15 @@ class _StreamAccumulator:
         self.tool_acc: dict[tuple[str, int], dict[str, Any]] = {}
         self._last_kind: tuple[str, int | None] | None = None
         self._last_ts = 0
+        self.chunks: list[dict[str, Any]] = []  # gefuetterte Fragmente seit dem letzten drain_chunks()
+
+    def drain_chunks(self) -> list[dict[str, Any]]:
+        out = self.chunks
+        self.chunks = []
+        return out
+
+    def _open_block(self) -> Message | None:
+        return self.block_msgs[-1] if self.block_msgs and self.block_msgs[-1].ts == 0 else None
 
     def next_ts(self) -> int:
         self._last_ts = max(now_ms(), self._last_ts + 1)
@@ -100,9 +111,28 @@ class _StreamAccumulator:
     def sync_tool(self, a: dict[str, Any]) -> None:
         a["msg"].text = _render_toolcall(a) if a["kind"] == "toolcall" else _render_toolresult(a)
 
+    def _feed_text(self, kind: MessageType, frag: str) -> None:
+        self.touch(kind)
+        prev = self._open_block()
+        m = self.text_block(kind)
+        m.text += frag
+        # Nur das Fragment wird publiziert (append) - nicht der ganze Block
+        self.chunks.append({"kind": kind, "text": frag, "append": True, "new_block": m is not prev})
+
+    def _feed_tool(self, kind: MessageType, idx: int, mutate: Callable[[dict[str, Any]], None]) -> None:
+        self.touch(kind, idx)
+        prev = self._open_block()
+        a = self.tool_block(kind, idx)
+        mutate(a)
+        self.sync_tool(a)
+        # Tool-Bloecke werden serverseitig gerendert: Volltext des Blocks (replace), damit
+        # der Client kein Rendering duplizieren muss
+        self.chunks.append({"kind": kind, "text": a["msg"].text, "append": False, "new_block": a["msg"] is not prev})
+
     def feed_event(self, j: dict[str, Any]) -> str | None:
         """Ein geparstes SSE-Event des LLM-Streams in die Bloecke einspeisen. Liefert die
-        Fehlermeldung, wenn das Event ein ``error`` traegt, sonst None."""
+        Fehlermeldung, wenn das Event ein ``error`` traegt, sonst None. Die gefuetterten
+        Fragmente landen in ``self.chunks`` (siehe drain_chunks)."""
         if j.get("error"):
             return str(j["error"])
         choices = j.get("choices") or [{}]
@@ -111,38 +141,39 @@ class _StreamAccumulator:
         if reasoning is None:
             reasoning = delta.get("reasoning")
         if reasoning:
-            self.touch("reasoning")
-            self.text_block("reasoning").text += reasoning
+            self._feed_text("reasoning", reasoning)
         if delta.get("content"):
-            self.touch("message")
-            self.text_block("message").text += delta["content"]
+            self._feed_text("message", delta["content"])
         for tc in delta.get("tool_calls") or []:
             idx = tc.get("index")
             if idx is None:
                 idx = sum(1 for m in self.block_msgs if m.type == "toolcall")
-            self.touch("toolcall", idx)
-            a = self.tool_block("toolcall", idx)
             fn = tc.get("function") or {}
-            a["name"] += fn.get("name") or ""
-            a["args"] += fn.get("arguments") or ""
-            self.sync_tool(a)
+
+            def _mut_tc(a: dict[str, Any], fn: dict[str, Any] = fn) -> None:
+                a["name"] += fn.get("name") or ""
+                a["args"] += fn.get("arguments") or ""
+
+            self._feed_tool("toolcall", idx, _mut_tc)
         for tr in delta.get("tool_results") or []:
             idx = tr.get("index")
             if idx is None:
                 idx = sum(1 for m in self.block_msgs if m.type == "toolresult")
-            self.touch("toolresult", idx)
             if tr.get("signal"):
                 # Signal-Chunk des LLM-Servers (z. B. "toolcall_done"): schliesst den
                 # offenen Block, traegt aber keinen Toolresult-Inhalt
+                self.touch("toolresult", idx)
                 continue
-            a = self.tool_block("toolresult", idx)
             fn = tr.get("function") or {}
-            a["name"] += tr.get("name") or fn.get("name") or ""
-            a["result"] += (
-                tr.get("result") or tr.get("content") or tr.get("output") or tr.get("text")
-                or fn.get("result") or fn.get("arguments") or ""
-            )
-            self.sync_tool(a)
+
+            def _mut(a: dict[str, Any], tr: dict[str, Any] = tr, fn: dict[str, Any] = fn) -> None:
+                a["name"] += tr.get("name") or fn.get("name") or ""
+                a["result"] += (
+                    tr.get("result") or tr.get("content") or tr.get("output") or tr.get("text")
+                    or fn.get("result") or fn.get("arguments") or ""
+                )
+
+            self._feed_tool("toolresult", idx, _mut)
         return None
 
     def closed_unpersisted(self) -> list[Message]:
@@ -188,6 +219,7 @@ class _GenerationRun:
         payload: dict[str, Any],
         settings: dict[str, bool] | None,
         publish: Callable[[_SessionState], None],
+        publish_chunks: Callable[[_SessionState, list[dict[str, Any]]], None],
     ) -> None:
         self._store = store
         self._user = user
@@ -199,6 +231,7 @@ class _GenerationRun:
         self._payload = payload
         self._settings = settings
         self._publish = publish
+        self._publish_chunks = publish_chunks
         self.acc = _StreamAccumulator(state.messages)
         self.error: str | None = None
 
@@ -215,9 +248,12 @@ class _GenerationRun:
                     if err is not None:
                         self.error = err
                         break
-                self._state.seq += 1
-                self._publish(self._state)
                 await self._persist_closed()
+                # Nur die neuen Fragmente publizieren (chunk-Event), nicht den ganzen Stand
+                frags = self.acc.drain_chunks()
+                if frags:
+                    self._state.seq += 1
+                    self._publish_chunks(self._state, frags)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - Fehler wird als System-Message persistiert
@@ -335,6 +371,18 @@ class MessageService:
         ev = self._state_event(state)
         for q in state.subscribers:
             self._put(q, ev)
+
+    def _publish_chunks(self, state: _SessionState, chunks: list[dict[str, Any]]) -> None:
+        """Nur die neuen Stream-Fragmente als chunk-Event publizieren (append-only)."""
+        state.last_touch = time.monotonic()
+        ev = {"type": "chunk", "seq": state.seq, "chunks": chunks}
+        for q in state.subscribers:
+            try:
+                q.put_nowait(ev)
+            except asyncio.QueueFull:
+                # Ein verworfener append-Chunk wuerde den Client-Stand korrumpieren ->
+                # bei Ueberlauf Voll-Snapshot statt Chunk (selbstheilend per seq-Merge)
+                self._put(q, self._state_event(state))
 
     # --- Status / Abort ---
 
@@ -526,12 +574,45 @@ class MessageService:
 
     # --- SSE-Stream an das Frontend ---
 
+    async def manifest(self, user: UserIdentity, sid: str) -> dict[str, Any] | None:
+        """Leichtes Sync-Manifest einer Session: Session-Flags + (id, ts, generating) pro
+        persistierter Message. Der offene Live-Block einer laufenden Generierung erscheint
+        zusaetzlich als ``{id: null, ts: 0, generating: true}`` (nie persistiert)."""
+        session = await self._store.get_session(user, sid)
+        if session is None:
+            return None
+        metas = await self._store.list_message_meta(user, sid)
+        messages: list[dict[str, Any]] = [{"id": mid, "ts": ts, "generating": False} for mid, ts in metas]
+        state = self._sessions.get(self._key(user, sid))
+        if state is not None and state.generation is not None:
+            if any(m.id is None for m in state.messages):
+                messages.append({"id": None, "ts": 0, "generating": True})
+        return {
+            "id": session.id,
+            "name": session.name,
+            "ts": session.ts,
+            "generating": session.generating,
+            "messages": messages,
+        }
+
+    def live_message(self, user: UserIdentity, sid: str) -> tuple[int, Message] | None:
+        """Aktueller offener Stream-Block (id=None) samt seq - Poll-Fallback, wenn der
+        Client keinen SSE-Stream offen hat. None, wenn die Session nicht hot/generierend."""
+        state = self._sessions.get(self._key(user, sid))
+        if state is None or state.generation is None:
+            return None
+        open_blocks = [m for m in state.messages if m.id is None]
+        if not open_blocks:
+            return None
+        return state.seq, open_blocks[-1]
+
     async def stream(self, user: UserIdentity, sid: str) -> AsyncIterator[dict[str, Any]]:
         """SSE-Event-Stream einer Session aus dem In-Memory-State.
 
-        ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null),
-        ``done`` (Generierung beendet), ``idle`` (Session nicht hot / keine laufende
-        Generierung - Client faellt auf GET /api/sessions/{sid} zurueck).
+        ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null -
+        beim Connect und bei Mutationen), ``chunk`` (nur die neuen Stream-Fragmente
+        waehrend der Generierung), ``done`` (Generierung beendet), ``idle`` (Session
+        nicht hot / keine laufende Generierung - Client faellt auf das Manifest zurueck).
         """
         state = self._sessions.get(self._key(user, sid))
         if state is None or state.generation is None:
@@ -572,5 +653,5 @@ class MessageService:
         eins am Ende); der offene Block bleibt im Speicher und wird bei Abort/Fehler
         verworfen (aus dem Memory entfernt, nie persistiert).
         """
-        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish)
+        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks)
         await run.run()
