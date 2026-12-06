@@ -59,7 +59,7 @@ async def chat(
     }
     # generating-Flag atomar unter dem Session-Lock setzen (TOCTOU-frei); ein verwaistes
     # Flag nach Server-Neustart wird im Service geheilt
-    status = await service.start_generation(user, req.session_id, base_url, api_key, payload, flags)
+    status = await service.start_generation(user, req.session_id, base_url, api_key, payload, flags, read_timeout_s=config.llm_read_timeout_s or None)
     if status == "missing":
         raise SessionNotFound(req.session_id)
     if status == "busy":

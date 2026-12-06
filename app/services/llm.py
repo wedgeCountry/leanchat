@@ -179,9 +179,18 @@ async def stream_completion(
     settings: dict[str, bool] | None = None,
     client_factory: ClientFactory | None = None,
     abort: asyncio.Event | None = None,
+    read_timeout_s: float | None = None,
 ) -> AsyncIterator[str]:
-    """Module-level Huelle um ``LlmClient.stream_completion`` (Einstieg fuer MessageService)."""
-    client = LlmClient(base_url, api_key, client_factory=client_factory)
+    """Module-level Huelle um ``LlmClient.stream_completion`` (Einstieg fuer MessageService).
+
+    ``read_timeout_s`` begrenzt die Zeit ohne Bytes vom Upstream (read=None = unbegrenzt,
+    bisheriges Verhalten): ein haengender Upstream-Read wirft dann httpx.ReadTimeout,
+    statt die Generierung ewig zu blockieren.
+    """
+    timeout = DEFAULT_TIMEOUT
+    if read_timeout_s:
+        timeout = httpx.Timeout(connect=10.0, read=read_timeout_s, write=30.0, pool=10.0)
+    client = LlmClient(base_url, api_key, timeout=timeout, client_factory=client_factory)
     async for chunk in client.stream_completion(payload, settings=settings, abort=abort):
         yield chunk
 

@@ -15,7 +15,7 @@ list per chunk during generation.
 | Message-level `generating` | The manifest flags the in-flight open block as `{id: null, ts: 0, generating: true}` (derived from the hot in-memory state; no DB schema change). |
 | Poll scope | The poll loop continues only while the **active** session is generating **or the last sync failed** (a failed manifest sync at `generating` 1->0 must not freeze the stale SSE view); otherwise a one-shot sync. Full history is still fetched once on session switch/reload. |
 | Stream liveness | Server sends `ping` heartbeat events every `LEANCHAT_SSE_HEARTBEAT_S`/`TRIXIE_CHAT_SSE_HEARTBEAT_S` (default 15 s, 0 disables) while the stream is open, so proxies/NATs do not cut idle connections. The client watchdog (`SSE_WATCHDOG_MS` = 45 s without any SSE event) closes a silently dead socket; the same poll tick reopens the stream (full `state` on connect) or falls back to `messages/generating`. |
-| Error/abort | `finalize_generation` writes the error system message and `generating=0` atomically; the final manifest sync surfaces the error (divergent id/ts) and drops the discarded live block (absent from the manifest). |
+| Error/abort | `finalize_generation` writes the error system message and `generating=0` atomically; the final manifest sync surfaces the error (divergent id/ts) and drops the discarded live block (absent from the manifest). A stalled upstream (no bytes) is bounded by the LLM read timeout (`LEANCHAT_LLM_READ_TIMEOUT_S`/`TRIXIE_CHAT_LLM_READ_TIMEOUT_S`, default 300 s, 0 = off): the hung read raises `ReadTimeout`, the generation ends with an error system message instead of freezing mid-stream. |
 
 ## Wire protocol
 

@@ -221,6 +221,7 @@ class _GenerationRun:
         settings: dict[str, bool] | None,
         publish: Callable[[_SessionState], None],
         publish_chunks: Callable[[_SessionState, list[dict[str, Any]]], None],
+        read_timeout_s: float | None = None,
     ) -> None:
         self._store = store
         self._user = user
@@ -231,6 +232,7 @@ class _GenerationRun:
         self._api_key = api_key
         self._payload = payload
         self._settings = settings
+        self._read_timeout_s = read_timeout_s
         self._publish = publish
         self._publish_chunks = publish_chunks
         self.acc = _StreamAccumulator(state.messages)
@@ -241,7 +243,7 @@ class _GenerationRun:
         try:
             # Existenz ist ueber _hot beim Start geprueft; das generating-Flag setzt
             # der Aufrufer atomar (try_start_generating)
-            async for chunk in stream_completion(self._base_url, self._api_key, self._payload, settings=self._settings, abort=self._abort):
+            async for chunk in stream_completion(self._base_url, self._api_key, self._payload, settings=self._settings, abort=self._abort, read_timeout_s=self._read_timeout_s):
                 if self._abort.is_set():
                     break
                 for j in parser.feed(chunk):
@@ -258,7 +260,9 @@ class _GenerationRun:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - Fehler wird als System-Message persistiert
-            self.error = self.error or str(exc)
+            # str(httpx.ReadTimeout()) ist leer - ohne Fallback waere error='' falsy und
+            # keine Fehler-Message persistiert
+            self.error = self.error or str(exc) or f"LLM-Stream fehlgeschlagen ({type(exc).__name__})"
         finally:
             await self._final_flush()
 
@@ -494,6 +498,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None = None,
+        read_timeout_s: float | None = None,
     ) -> str:
         """Heissen Zustand anlegen und die Generierung als Hintergrund-Task starten.
 
@@ -519,7 +524,7 @@ class MessageService:
             if key in self._abort_requested:
                 self._abort_requested.discard(key)
                 abort.set()
-            task = asyncio.create_task(self._run_task(user, sid, key, state, abort, base_url, api_key, payload, settings))
+            task = asyncio.create_task(self._run_task(user, sid, key, state, abort, base_url, api_key, payload, settings, read_timeout_s))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
             return "ok"
@@ -532,6 +537,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None = None,
+        read_timeout_s: float | None = None,
     ) -> None:
         """Direkter Lauf ohne Task-Registrierung (Tests). Unbekannte Session = No-Op."""
         try:
@@ -545,7 +551,7 @@ class MessageService:
             self._abort_requested.discard(key)
             abort.set()
         try:
-            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings)
+            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings, read_timeout_s)
         finally:
             state.generation = None
             self._finish(key, state)
@@ -561,9 +567,10 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None,
+        read_timeout_s: float | None = None,
     ) -> None:
         try:
-            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings)
+            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings, read_timeout_s)
         finally:
             state.generation = None
             self._finish(key, state)
@@ -667,6 +674,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None,
+        read_timeout_s: float | None = None,
     ) -> None:
         """Streamt eine Chat-Completion in den In-Memory-State (Live-Messages mit id=None,
         SSE-Quelle) und persistiert abgeschlossene Bloecke write-through ueber den Store.
@@ -676,5 +684,5 @@ class MessageService:
         eins am Ende); der offene Block bleibt im Speicher und wird bei Abort/Fehler
         verworfen (aus dem Memory entfernt, nie persistiert).
         """
-        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks)
+        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks, read_timeout_s=read_timeout_s)
         await run.run()
