@@ -1,46 +1,46 @@
 # LeanChat
 
-Ein schlanker Chat für OpenAI-kompatible LLM-Endpunkte — mit FastAPI-Backend und verschlüsselter SQLite-Speicherung. Single-User, ohne Login.
+A lean chat for OpenAI-compatible LLM endpoints — with a FastAPI backend and encrypted SQLite storage. Single-user, no login.
 
-Eine minimalistische Alternative zu OpenWebUI: nur die Features, die du wirklich brauchst, ein elegantes Hell/Dunkel-Theme, und sonst nichts.
+A minimalist alternative to OpenWebUI: only the features you really need, an elegant light/dark theme, and nothing else.
 
 ## Features
 
-- **Sessions** mit Live-Streaming, Abbrechen sowie Bearbeiten & erneut senden
-- **Mehrere LLM-Modelle** — Endpunkte einmal einrichten, pro Session wählen, Verbindung testen
-- **Anhänge & Sprache** — Datei-Upload, Kamera, Spracheingabe und Vorlesen
-- **Einstellungen pro Session** — System-Prompt und Modell individuell überschreiben
-- **Hell/Dunkel-Theme**, mobil-freundlich, einbettbar per `?embed=1`
-- **Verschlüsselt at rest** — eine verschlüsselte Datenbankdatei, kein Login nötig
+- **Sessions** with live streaming, abort, and edit & resend
+- **Multiple LLM models** — configure endpoints once, pick per session, test the connection
+- **Attachments & speech** — file upload, camera, voice input and read-aloud
+- **Per-session settings** — override system prompt and model individually
+- **Light/dark theme**, mobile-friendly, embeddable via `?embed=1`
+- **Encrypted at rest** — one encrypted database file, no login needed
 
 ## Quick Start
 
 ```bash
 pip install -e ".[dev]"
-python -m app    # legt beim ersten Start automatisch eine .env aus env-example an
+python -m app    # automatically creates a .env from env-example on first start
 ```
 
-Dann `http://127.0.0.1:8000` im Browser öffnen, `.env` anpassen (z. B. `LEANCHAT_API_KEY`) und loschatten — kein Login nötig.
+Then open `http://127.0.0.1:8000` in the browser, adjust `.env` (e.g. `LEANCHAT_API_KEY`) and start chatting — no login needed.
 
-## Konfiguration
+## Configuration
 
-Alle Einstellungen liegen in der **`.env`** (wird beim ersten Start aus [`env-example`](env-example) erzeugt; echte Umgebungsvariablen haben Vorrang):
+All settings live in the **`.env`** (created from [`env-example`](env-example) on first start; real environment variables take precedence):
 
-- `LEANCHAT_LLM_HOST` / `LEANCHAT_LLM_PORT` / `LEANCHAT_MODEL` / `LEANCHAT_API_KEY` — dein LLM-Endpunkt
-- `LEANCHAT_DATA_DIR` / `LEANCHAT_SECRET` / `LEANCHAT_HOST` / `LEANCHAT_PORT` — Server & Speicher
+- `LEANCHAT_LLM_HOST` / `LEANCHAT_LLM_PORT` / `LEANCHAT_MODEL` / `LEANCHAT_API_KEY` — your LLM endpoint
+- `LEANCHAT_DATA_DIR` / `LEANCHAT_SECRET` / `LEANCHAT_HOST` / `LEANCHAT_PORT` — server & storage
 
-Alle Optionen inklusive Upload- und Request-Limits siehe [`env-example`](env-example).
+All options including upload and request limits are documented in [`env-example`](env-example).
 
-> **Hinweis:** Es gibt keinen Login — wer den Server erreicht, kann die App nutzen. Nur auf Loopback oder in vertrauenswürdigen Netzwerken betreiben.
+> **Note:** There is no login — anyone who can reach the server can use the app. Run it on loopback or in trusted networks only.
 
-## Dokumentation
+## Documentation
 
-- [SPEC.md](SPEC.md) — fachliche Spezifikation
-- [docs/features.md](docs/features.md) — detaillierte Feature-Dokumentation
-- [docs/architecture.md](docs/architecture.md) — Architektur, Speicherlayout, Sicherheitsdetails
-- [docs/](docs/) — e2e-Tests (auch gegen ein echtes LLM)
-- [AGENTS.md](AGENTS.md) — Entwicklung, Tests & Contributor-Guidelines
+- [SPEC.md](SPEC.md) — functional specification
+- [docs/features.md](docs/features.md) — detailed feature documentation
+- [docs/architecture.md](docs/architecture.md) — architecture, storage layout, security details
+- [docs/](docs/) — e2e tests (also against a real LLM)
+- [AGENTS.md](AGENTS.md) — development, tests & contributor guidelines
 
-## Lizenz
+## License
 
 MIT

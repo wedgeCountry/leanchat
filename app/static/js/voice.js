@@ -38,14 +38,14 @@ export async function synthesizeSpeech(text, language) {
   return await res.blob();
 }
 
-// Fuegt finalen und interimären Transkript-Text zusammen (ein Leerzeichen dazwischen).
+// Joins final and interim transcript text (one space in between).
 export function joinTranscript(final, partial) {
   if (final && partial) return final + " " + partial;
   return final || partial || "";
 }
 
-// Wandelt einen Float32-Audiostream per linearer Interpolation auf outputRate
-// herunter und liefert PCM16-Chunks (ArrayBuffer) mit chunkMs Inhalt.
+// Converts a Float32 audio stream to outputRate via linear interpolation
+// and returns PCM16 chunks (ArrayBuffer) with chunkMs content.
 export class Pcm16Streamer {
   constructor(inputRate, outputRate = 16000, chunkMs = 100) {
     if (!(inputRate > 0) || !(outputRate > 0)) throw new Error("ungueltige Sample-Rate");
@@ -94,8 +94,8 @@ export class Pcm16Streamer {
   }
 }
 
-// WebSocket-Client fuer den Streaming-STT-Proxy des Backends (/api/voice/stt/stream).
-// PCM16-Chunks (16 kHz mono) werden gesendet, JSON-Events (partial/final/done) empfangen.
+// WebSocket client for the backend's streaming STT proxy (/api/voice/stt/stream).
+// PCM16 chunks (16 kHz mono) are sent, JSON events (partial/final/done) received.
 export function openSttStream({ language, onEvent, onError } = {}) {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const params = language ? `?language=${encodeURIComponent(language)}` : "";

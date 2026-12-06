@@ -1,20 +1,20 @@
 export const $ = (id) => document.getElementById(id);
 
-// Desktop mit Maus/Trackpad (Hover + feiner Pointer) vs. Touch-Geraet
+// Desktop with mouse/trackpad (hover + fine pointer) vs. touch device
 export function isFinePointer() {
   return !!(window.matchMedia && window.matchMedia("(hover:hover) and (pointer:fine)").matches);
 }
 
-// true, wenn der Scroll-Container (fast) ganz unten steht - dann darf beim
-// Re-Render ans Ende gescrollt werden, ohne den Nutzer beim Lesen hochzureissen.
+// true when the scroll container is (almost) at the very bottom - then it is allowed to
+// scroll to the end on re-render without yanking the user up while reading.
 export function isNearBottom(el, threshold = 80) {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
 }
 
-// Scroll-Anker fuer Re-Render: erstes Kind, das den oberen Rand des Containers
-// schneidet, samt Abstand zu diesem Rand. Nach dem Re-Render laesst sich die
-// sichtbare Position exakt halten, auch wenn sich Hoehen oberhalb des Views
-// geaendert haben (z. B. waechst die streamende Bubble oberhalb des Ankers).
+// Scroll anchor for re-render: first child that intersects the top edge of the container,
+// plus the distance to that edge. After the re-render the
+// visible position can be kept exactly, even when heights above the view
+// changed (e.g. the streaming bubble above the anchor grows).
 export function captureScrollAnchor(el) {
   const top = el.getBoundingClientRect().top;
   for (const child of el.children) {
@@ -39,8 +39,8 @@ export const esc = (s) =>
     '"': "&quot;",
   }[c]));
 
-// Text an Cursor-Position einfuegen (ersetzt eine evtl. Markierung).
-// Liefert neuen Wert + neue Cursor-Position.
+// Insert text at the cursor position (replaces a possible selection).
+// Returns new value + new cursor position.
 export function spliceAtCursor(value, start, end, text) {
   const v = String(value ?? "");
   const s = Math.max(0, Math.min(start ?? v.length, v.length));

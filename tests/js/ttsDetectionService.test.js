@@ -162,21 +162,21 @@ test("refreshSpeechAvailability aktualisiert state.speech und feuert leanchat:sp
 });
 
 test("mergeTranscript verarbeitet jedes Result nur einmal (keine Duplikate)", () => {
-  // Event 1: ein interim Result
+  // Event 1: an interim result
   let res = [{ 0: { transcript: "Hal" }, isFinal: false }];
   let m = mergeTranscript("", res, 0);
   assert.deepEqual(m, { final: "", text: "Hal" });
-  // Event 2: gleiches interim + neues final -> nur das neue wird gezaehlt
+  // Event 2: same interim + new final -> only the new one is counted
   res = [
     { 0: { transcript: "Hallo" }, isFinal: true },
     { 0: { transcript: " Welt" }, isFinal: false },
   ];
   m = mergeTranscript("", res, 0);
   assert.deepEqual(m, { final: "Hallo", text: "Hallo Welt" });
-  // Event 3: resultIndex=1 -> nur das Interim, Final nicht erneut addiert
+  // Event 3: resultIndex=1 -> only the interim, final not added again
   m = mergeTranscript("Hallo", res, 1);
   assert.deepEqual(m, { final: "Hallo", text: "Hallo Welt" });
-  // Event 4: finales Segment -> angehängt, vorheriges Final nicht wiederholt
+  // Event 4: final segment -> appended, previous final not repeated
   res.push({ 0: { transcript: "!" }, isFinal: true });
   m = mergeTranscript("Hallo", res, 2);
   assert.deepEqual(m, { final: "Hallo!", text: "Hallo!" });

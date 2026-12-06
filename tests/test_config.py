@@ -152,12 +152,12 @@ def test_load_config_reads_security_limits_and_ssrf_flag(tmp_path, monkeypatch):
     assert cfg.max_upload_bytes == 1024
     assert cfg.max_user_storage_bytes == 2048
     assert cfg.max_request_bytes == 4096
-    assert cfg.to_dict()["max_upload_bytes"] == 1024  # Limits sind nicht geheim -> persistiert ok
+    assert cfg.to_dict()["max_upload_bytes"] == 1024  # limits are not secret -> persisted ok
 
 
 def test_load_config_env_path_none_means_unset(tmp_path, monkeypatch):
-    # env-example schreibt "=None" fuer optionale Pfade; das darf nicht als gesetzter Pfad gelten
-    # (sonst waere z. B. ssl_certfile gesetzt -> Secure-Cookies auch ohne TLS)
+    # env-example writes "=None" for optional paths; that must not count as a set path
+    # (otherwise e.g. ssl_certfile would be set -> secure cookies even without TLS)
     from app.config import load_config
 
     monkeypatch.setenv("LEANCHAT_SSL_CERTFILE", "None")
@@ -227,8 +227,8 @@ def test_load_config_reads_hot_session_ttl_and_validates_it(tmp_path, monkeypatc
 
 
 def test_every_env_variable_is_documented_in_env_example():
-    # AGENTS.md Regel 14: ohne Eintrag in env-example existiert die Variable nicht
-    # (Kommentarzeilen zaehlen als dokumentiert, dort stehen die Defaults).
+    # AGENTS.md rule 14: without an entry in env-example the variable does not exist
+    # (comment lines count as documented, the defaults are stated there).
     import re
 
     from app.config import ENV_EXAMPLE, ENV_FIELD_SPEC

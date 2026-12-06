@@ -16,13 +16,13 @@ from ..types import UserIdentity
 
 router = APIRouter(prefix="/api/settings/models", tags=["settings"])
 
-# Felder eines Tiles, die per PUT geloescht werden duerfen (api_key nicht: write-only, leer = unveraendert)
+# Tile fields that may be cleared via PUT (api_key not: write-only, empty = unchanged)
 _MODEL_FIELDS = ("provider", "host", "port", "base", "api_key", "model")
 _CLEARABLE_MODEL_FIELDS = frozenset(_MODEL_FIELDS) - {"api_key"}
 
 
 def _out(model: LlmModel) -> LlmModelOut:
-    # api_key ist ein Secret und bleibt in der Antwort aussen vor
+    # api_key is a secret and stays out of the response
     return LlmModelOut(
         id=model.id,
         provider=model.provider,
@@ -73,23 +73,23 @@ async def test_connection(
     store: UserStoreProtocol = Depends(get_store),
     config: AppConfig = Depends(get_config),
 ) -> dict[str, object]:
-    """Verbindungstest: explizite base/api_key aus dem Body gewinnen sonst gegen das
-    referenzierte Tile (body.model_id) bzw. die Server-Defaults."""
+    """Connection test: explicit base/api_key from the body win over the
+    referenced tile (body.model_id) resp. the server defaults."""
     model: LlmModel | None = None
     if body.model_id is not None:
         model = await _get_or_404(store, user, body.model_id)
     base = body.base or (model_base_url(model, config) if model else default_base_url(config))
     try:
-        # DNS-Lookup in validate_llm_base_url ist blockierend -> nicht auf dem Event-Loop
+        # DNS lookup in validate_llm_base_url is blocking -> not on the event loop
         await asyncio.to_thread(validate_llm_base_url, base, config.allow_private_llm)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     api_key = body.api_key or (model.api_key if model else "") or config.default_api_key
-    # Modell-Verfuegbarkeit wird nur geprueft, wenn der Client explizit ein Modell sendet
-    # (leeres Feld im Modal = nur Erreichbarkeit testen + models-Liste fuer das Dropdown)
+    # Model availability is only checked when the client explicitly sends a model
+    # (empty field in the modal = only test reachability + models list for the dropdown)
     model_name = body.model or ""
     ok, detail, offered = await check_llm_connection(base, api_key, model_name)
-    # offered: Modell-Liste aus GET /models (Client baut daraus bei leerem Modell-Feld ein Dropdown)
+    # offered: model list from GET /models (the client builds a dropdown from it when the model field is empty)
     return {"ok": ok, "detail": detail, "models": offered}
 
 

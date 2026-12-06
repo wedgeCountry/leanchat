@@ -14,7 +14,7 @@ import { showError } from "./confirm.js";
 export const RECORDING_SUPPRESSED_MSG =
   "Wiedergabe läuft – Spracheingabe ist während der Wiedergabe unterdrückt.";
 
-// Aktive Aufnahme: { rec?, stop({discard}) } – genau eine zur Zeit (WAV oder System).
+// Active recording: { rec?, stop({discard}) } – exactly one at a time (WAV or system).
 let active = null;
 let starting = false;
 
@@ -35,16 +35,16 @@ function startSystemRecognition(input) {
   const rec = new SR();
   rec.lang = "de-DE";
   rec.interimResults = true;
-  // continuous: nicht nach ~1s Stille automatisch stoppen (Android-Verhalten)
+  // continuous: do not stop automatically after ~1s of silence (Android behavior)
   rec.continuous = true;
-  // Basis-Text und Cursor beim Start merken, damit der erkannte Text an der
-  // Cursor-Position eingefuegt wird statt den vorhandenen Text zu ersetzen
+  // Remember base text and cursor at start so that the recognized text is inserted at the
+  // cursor position instead of replacing the existing text
   const base = input.value;
   const cursor = input.selectionStart ?? base.length;
   let final = "";
   let discarded = false;
   rec.onresult = (e) => {
-    // nur neue Results ab e.resultIndex verarbeiten (Buffer leeren, keine Duplikate)
+    // only process new results from e.resultIndex (clear buffer, no duplicates)
     const m = mergeTranscript(final, e.results, e.resultIndex);
     final = m.final;
     const r2 = spliceAtCursor(base, cursor, cursor, m.text);
@@ -59,7 +59,7 @@ function startSystemRecognition(input) {
   };
   rec.onend = () => {
     release();
-    // Interim-Puffer verwerfen, nur finalen Text an Cursor-Position uebernehmen
+    // discard interim buffer, adopt only the final text at the cursor position
     if (final && !discarded) {
       const r2 = spliceAtCursor(base, cursor, cursor, final);
       input.value = r2.value;
@@ -92,8 +92,8 @@ async function startWavRecorder(input) {
   gain.gain.value = 0;
   const chunks = [];
   let stopped = false;
-  // Streaming-STT: partial/final-Events zeichnen live in den Composer (Basis + Cursor
-  // wie beim System-Modus, damit der Text an der Cursor-Position landet)
+  // Streaming STT: partial/final events write live into the composer (base + cursor
+  // like in system mode, so the text lands at the cursor position)
   const base = input.value;
   const cursor = input.selectionStart ?? base.length;
   let finalText = "";
@@ -179,7 +179,7 @@ async function startWavRecorder(input) {
         input.focus();
         return;
       }
-      // Fallback ohne Streaming: komplette Aufnahme als WAV posten
+      // Fallback without streaming: post the complete recording as WAV
       stt?.close();
       const samples = new Float32Array(n);
       let off = 0;
@@ -201,8 +201,8 @@ async function startWavRecorder(input) {
   };
 }
 
-// Stoppt die laufende Aufnahme. discard=true verwirft den Puffer (kein STT, kein
-// Einfuegen in den Composer) – z. B. beim Senden oder wenn die Wiedergabe startet.
+// Stops the running recording. discard=true discards the buffer (no STT, no
+// insertion into the composer) – e.g. when sending or when playback starts.
 export function stopRecording({ discard = false } = {}) {
   const a = active;
   if (!a) return;
@@ -222,7 +222,7 @@ export async function onMicClick(input) {
     return;
   }
   if (isSpeaking()) {
-    // Wiedergabe laeuft: Aufnahme wird unterdrueckt
+    // Playback running: recording is suppressed
     await showError(RECORDING_SUPPRESSED_MSG);
     return;
   }
@@ -259,6 +259,6 @@ export async function onMicClick(input) {
   }
 }
 
-// speak() (TTS) und send() (Composer) stoppen die Aufnahme ueber diesen Hook,
-// ohne dass recorder.js und ttsDetectionService.js zyklisch importieren.
+// speak() (TTS) and send() (composer) stop the recording via this hook,
+// without recorder.js and ttsDetectionService.js importing each other cyclically.
 registerRecordingStopper(stopRecording);

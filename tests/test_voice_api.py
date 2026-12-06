@@ -159,7 +159,7 @@ def test_stt_stream_uri_scheme_and_language():
 
 
 class _FakeUpstream:
-    """Ersatz fuer die websockets-Clientverbindung zum Voice-Companion."""
+    """Replacement for the websockets client connection to the voice companion."""
 
     def __init__(self, messages):
         self._messages = messages
@@ -184,7 +184,7 @@ class _FakeUpstream:
 
     async def _iter(self):
         for message in self._messages:
-            # done erst liefern, wenn das end-Kontrollframe angekommen ist
+            # only deliver done once the end control frame has arrived
             if isinstance(message, str) and json.loads(message).get("type") == "done":
                 await self._end_seen.wait()
             yield message

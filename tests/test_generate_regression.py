@@ -1,10 +1,10 @@
-"""Regression-Tests fuer den Generierungs-Durchlauf (MessageService._generate und die
-Stream-Block-Akkumulation in app/services/chat.py). Sie pinnen das Verhalten, BEVOR der
-Lauf weiter refactored wird: Block-Abschluss beim Typwechsel, ts-Monotonie, Tool-Akkus,
-Abort/Fehler-Verhalten, Persistenz-Batching und das SSE-Event-Protokoll.
+"""Regression tests for the generation run (MessageService._generate and the
+stream block accumulation in app/services/chat.py). They pin the behavior BEFORE the
+Lauf weiter refactored is: block completion on type change, ts monotonicity, tool accumulators,
+abort/error behavior, persistence batching and the SSE event protocol.
 
-Laufen gegen InMemoryUserStore; der LLM-Stream wird gemockt. Pro Test genau ein
-asyncio.run (asyncio.Lock bindet an den Loop).
+Run against InMemoryUserStore; the LLM stream is mocked. Pro Test genau a
+asyncio.run (asyncio.Lock binds to the loop).
 """
 
 from __future__ import annotations
@@ -51,8 +51,8 @@ def _rows(detail) -> list[tuple[str, str, str, bool]]:
 
 
 def test_reasoning_fallback_key_and_empty_deltas_create_no_blocks(svc, store, user, monkeypatch):
-    """delta["reasoning"] (Fallback neben reasoning_content) erzeugt einen Reasoning-Block;
-    leere/falsy Deltas (content "", leeres delta) erzeugen keinen Block."""
+    """delta["reasoning"] (Fallback neben reasoning_content) erzeugt a Reasoning-Block;
+    empty/falsy deltas (content "", empty delta) produce no block."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"reasoning": "alt-key"}, {"content": ""}, {}, {"content": "Antwort"})
@@ -72,8 +72,8 @@ def test_reasoning_fallback_key_and_empty_deltas_create_no_blocks(svc, store, us
 
 
 def test_toolcalls_without_index_get_sequential_block_ids(svc, store, user, monkeypatch):
-    """Fehlt ``index``, wird er als Anzahl der bisherigen Bloecke des Typs gewaehlt:
-    zwei Toolcalls ohne index in aufeinanderfolgenden Chunks landen in zwei Bloecken."""
+    """Fehlt ``index``, it is chosen as the number of previous blocks of that type:
+    two toolcalls without index in consecutive chunks land in two blocks."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"tool_calls": [{"function": {"name": "f", "arguments": "{}"}}]})
@@ -98,9 +98,9 @@ def test_toolcalls_without_index_get_sequential_block_ids(svc, store, user, monk
 
 
 def test_reused_tool_index_in_later_round_starts_new_block(svc, store, user, monkeypatch):
-    """Der LLM-Server startet die tool-call-``index`` pro Assistant-Runde wieder bei 0:
-    die zweite Runde darf nicht auf den geschlossenen Block der ersten Runde akkumulieren
-    (Name doppelt, Argumente zusammengemusht), sondern landet in einer eigenen Zeile."""
+    """The LLM-Server restarts the tool-call ``index`` at 0 for each assistant round:
+    the second round must not accumulate onto the closed block of the first round
+    (duplicate name, mushed-together arguments) but lands in its own row."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"tool_calls": [{"index": 0, "function": {"name": "deep_search", "arguments": '{"q":["a"]}'}}]})
@@ -129,8 +129,8 @@ def test_reused_tool_index_in_later_round_starts_new_block(svc, store, user, mon
 
 
 def test_toolresult_field_fallbacks(svc, store, user, monkeypatch):
-    """Toolresult-Inhalt wird aus result ODER content/output/text ODER function.result/
-    function.arguments gelesen; der Name aus name ODER function.name."""
+    """Toolresult-Content is read from result OR content/output/text OR function.result/
+    function.arguments ; the name from name OR function.name."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse(
@@ -165,8 +165,8 @@ def test_toolresult_field_fallbacks(svc, store, user, monkeypatch):
 
 
 def test_block_timestamps_stay_monotonic_with_frozen_clock(svc, store, user, monkeypatch):
-    """ts je Block = max(now_ms, letzter+1): auch bei stehender Uhr steigen die
-    Abschluss-Zeitstempel der Bloecke strikt."""
+    """ts per block = max(now_ms, last+1): even with a stopped clock the
+    completion timestamps of the blocks strictly increase."""
     monkeypatch.setattr("app.services.chat.now_ms", lambda: 1000)
 
     async def fake_stream(*args, **kwargs):
@@ -187,8 +187,8 @@ def test_block_timestamps_stay_monotonic_with_frozen_clock(svc, store, user, mon
 
 
 def test_abort_requested_before_generate_discards_everything(svc, store, user, monkeypatch):
-    """Abort-Request, der vor dem Start eintrifft (Race nach POST /api/chat), wird von der
-    Generierung uebernommen: nichts wird persistiert, kein Fehler-System-Message."""
+    """Abort-Request, the before the Start eintrifft (race after POST /API/chat), is von the
+    Generation taken over: nothing is persisted, no error system message."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"content": "x"})
@@ -197,7 +197,7 @@ def test_abort_requested_before_generate_discards_everything(svc, store, user, m
 
     async def main():
         sid = (await store.create_session(user, "S")).id
-        assert svc.request_abort(user, sid) is False  # nichts laeuft -> Request vorgemerkt
+        assert svc.request_abort(user, sid) is False  # nothing runs -> Request vorgemerkt
         await svc.generate(user, sid, BASE, "k", {"messages": []})
         detail = await store.get_session_detail(user, sid)
         return sid, detail
@@ -209,12 +209,12 @@ def test_abort_requested_before_generate_discards_everything(svc, store, user, m
 
 
 def test_error_event_mid_stream_keeps_closed_blocks_discards_open(svc, store, user, monkeypatch):
-    """Error-Event mitten im Stream: abgeschlossene Bloecke bleiben persistiert, der offene
-    Block wird verworfen, der Fehler landet als System-Message, generating=0."""
+    """Error event mid-stream: completed blocks remain persisted, the open
+    block is discarded, the error lands as a system message, generating=0."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"reasoning_content": "denke"})  # Block 1
-        yield _sse({"content": "Teil "})  # schliesst Block 1, oeffnet Block 2 (message)
+        yield _sse({"content": "Teil "})  # closes Block 1, opens Block 2 (message)
         yield 'data: {"error": "kaputt"}\n\n' + "data: [DONE]\n\n"
 
     monkeypatch.setattr("app.services.chat.stream_completion", fake_stream)
@@ -234,8 +234,8 @@ def test_error_event_mid_stream_keeps_closed_blocks_discards_open(svc, store, us
 
 
 def test_generate_passes_stream_contract_through(svc, store, user, monkeypatch):
-    """stream_completion bekommt (base_url, api_key, payload) plus settings= und abort=;
-    das abort-Event ist genau das Event, das request_abort setzt (state.generation)."""
+    """stream_completion bekommt (base_url, api_key, payload) plus settings= and abort=;
+    the abort event is exactly the event that request_abort sets (state.generation)."""
 
     async def main():
         sid = (await store.create_session(user, "S")).id
@@ -259,8 +259,8 @@ def test_generate_passes_stream_contract_through(svc, store, user, monkeypatch):
 
 
 def test_sse_stream_yields_state_snapshot_then_chunk_events_then_done(svc, store, user, monkeypatch):
-    """SSE-Protokoll des Service: initialer state-Snapshot, dann pro Chunk ein chunk-Event
-    mit nur dem neuen Fragment und steigendem seq, am Ende genau ein done-Event."""
+    """SSE protocol of the service: initial state snapshot, then one chunk event per chunk
+    with only the new fragment and increasing seq, at the Ende exactly one done event."""
     release = asyncio.Event()
 
     async def fake_stream(*args, **kwargs):
@@ -298,15 +298,15 @@ def test_sse_stream_yields_state_snapshot_then_chunk_events_then_done(svc, store
     chunks = [e for e in body if e["type"] == "chunk"]
     assert chunks, "pro Chunk wird ein chunk-Event publiziert"
     frags = [c["text"] for e in chunks for c in e["chunks"]]
-    # "A" wurde vor dem Subscribe gefüttert und steckt im initialen state-Snapshot
+    # "A" was fed before the subscribe and is in the initial state snapshot
     assert body[0]["messages"] and body[0]["messages"][-1]["text"] == "A"
     assert frags == ["B"], f"nur die neuen Fragmente werden uebertragen: {frags}"
 
 
 def test_persist_batches_and_rows_mapping(svc, store, user, monkeypatch):
-    """Persistenz-Batching: beim Typwechsel werden die abgeschlossenen Bloecke in EINEM
-    add_messages-Batch geschrieben (ein DB-Oeffnen), der offene Block erst im finalen
-    Flush. Jede Zeile ist ein MessageInput (role/type/text/in_context/created_at=ts)."""
+    """Persistence-Batching: on type change the completed blocks are written in ONE
+    add_messages batch (one DB open), the open block only in the final
+    flush. Each row is a MessageInput (role/type/text/in_context/created_at=ts)."""
     batches: list[list[dict]] = []
     finals: list[tuple[list[dict], str | None]] = []
     orig_add_messages = store.add_messages
@@ -333,8 +333,8 @@ def test_persist_batches_and_rows_mapping(svc, store, user, monkeypatch):
         await svc.generate(user, sid, BASE, "k", {"messages": []})
 
     asyncio.run(main())
-    # ein Batch beim Typwechsel (reasoning + message geschlossen); der offene Toolcall-Block
-    # erst im finalen Flush (dessen add_messages-Lauf taucht als zweiter Batch auf)
+    # one batch on type change (reasoning + message closed); the open toolcall block
+    # only in the final flush (its add_messages run shows up as the second batch)
     assert [[(m["type"], m["text"]) for m in b] for b in batches] == [
         [("reasoning", "r1"), ("message", "m1")],
         [("toolcall", "f({})")],

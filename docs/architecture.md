@@ -1,84 +1,84 @@
-# Architektur & interne Details
+# Architecture & internal details
 
-Technische Referenz für LeanChat: Aufbau, Speicherlayout, Konfiguration/Security und Tests.
-Die menschenlesbare Projekt- und Bedienungsdokumentation liegt im [README.md](../README.md), die fachliche Spezifikation in [SPEC.md](../SPEC.md).
+Technical reference for LeanChat: structure, storage layout, configuration/security and tests.
+The human-readable project and usage documentation is in [README.md](../README.md), the functional specification in [SPEC.md](../SPEC.md).
 
 ## Architecture
 
 ```
 app/                  FastAPI backend (uvicorn)
-  main.py             App-Factory, Router, StaticFiles + Middleware
-                      (Request-Size-Limit fuer /api/*, Security-Header/CSP, HSTS bei TLS)
-  config.py           Konfiguration (Pydantic-Model mit Validierung; Env: LEANCHAT_DATA_DIR, LEANCHAT_SECRET, LEANCHAT_API_KEY, LEANCHAT_LLM_HOST, LEANCHAT_LLM_PORT)
-  types.py            TypedDicts fuer interne dict-Daten (DB-Zeilen, User-Identitaet, Stream-Bloecke)
-  identity.py         Single-User-Identitaet: uid + DB-Schluessel, aus dem Server-Secret abgeleitet (kein Login)
-  domain.py           Kanonische Domain-Models (Message/Session/Attachment) fuer Memory, SSE, API und Store-Mapping
-  models.py           Pydantic-API-Models (Request/Response), abgeleitet von domain.py
-  deps.py             FastAPI-Dependencies (get_current_user liefert die Single-User-Identitaet)
+  main.py             App factory, routers, StaticFiles + middleware
+                      (request-size limit for /api/*, security headers/CSP, HSTS on TLS)
+  config.py           Configuration (Pydantic model with validation; env: LEANCHAT_DATA_DIR, LEANCHAT_SECRET, LEANCHAT_API_KEY, LEANCHAT_LLM_HOST, LEANCHAT_LLM_PORT)
+  types.py            TypedDicts for internal dict data (DB rows, user identity, stream blocks)
+  identity.py         Single-user identity: uid + DB key, derived from the server secret (no login)
+  domain.py           Canonical domain models (Message/Session/Attachment) for memory, SSE, API and store mapping
+  models.py           Pydantic API models (request/response), derived from domain.py
+  deps.py             FastAPI dependencies (get_current_user returns the single-user identity)
   db/
-    schema.sql        SQL-Schema der Single-User-DB (eigene Datei, inkl. user_settings, session_settings und llm_models)
-    crypto.py         Fernet-Ver-/Entschluesselung
-    database.py       Low-Level-Persistenz: verschluesselte Single-User SQLite-Datei (einzige Stelle mit SQLite/Crypto)
-  routers/            sessions.py, settings.py, models.py (LLM-Modell-Tiles), chat.py (serverseitige Generierung)
-  services/chat.py    MessageService: Single Write Funnel — haelt pro heisser Session das volle In-Memory-Message-Memory,
-                      SSE-Live-Stream an den Client (GET /api/chat/stream/{sid}), persistiert write-through ueber den Store
-  services/store.py   UserStoreProtocol (Persistenz-Gateway): einziger DB-Zugriff fuer Router/Service
-                      (SqliteUserStore = verschluesselte Single-User SQLite-Datei, kapselt asyncio.to_thread)
-  services/memory_store.py  InMemoryUserStore (Test-Double)
-  services/llm.py     LLM-Client (LlmClient: stream_completion mit Abort-Race, check_llm_connection)
-  services/context.py LLM-Kontext aus der Session-DB via app.models.LlmContext
-                      (inkl. Tool-Calls als assistant/tool-Messages)
-  services/sse.py     SSE-Parsing/-Serialisierung (parse_sse_data, parse_sse_buffer, SseParser, sse_event); der LLM-Stream wird nicht gefiltert, alle Bloecke werden persistiert (Anzeige-Settings wirken clientseitig)
-  services/ssrf.py    LlmUrlValidator / validate_llm_base_url (SSRF-Schutz fuer user-gesteuerte LLM-URLs)
-  services/files.py   Upload-Verarbeitung (gestreamtes Lesen mit Byte-Cap, Kontingent, Expansion)
-app/static/               Frontend (statisch, ohne Build-Schritt)
-  index.html          schlanke Shell mit Partial-Platzhaltern
-  partials/           eigene HTML-Dateien: side-panel, chat-window,
+    schema.sql        SQL schema of the single-user DB (own file, incl. user_settings, session_settings and llm_models)
+    crypto.py         Fernet encryption/decryption
+    database.py       Low-level persistence: encrypted single-user SQLite file (the only place with SQLite/crypto)
+  routers/            sessions.py, settings.py, models.py (LLM model tiles), chat.py (server-side generation)
+  services/chat.py    MessageService: single write funnel — holds the full in-memory message memory per hot session,
+                      SSE live stream to the client (GET /api/chat/stream/{sid}), persists write-through via the store
+  services/store.py   UserStoreProtocol (persistence gateway): the only DB access for routers/services
+                      (SqliteUserStore = encrypted single-user SQLite file, wraps asyncio.to_thread)
+  services/memory_store.py  InMemoryUserStore (test double)
+  services/llm.py     LLM client (LlmClient: stream_completion with abort race, check_llm_connection)
+  services/context.py LLM context from the session DB via app.models.LlmContext
+                      (incl. tool calls as assistant/tool messages)
+  services/sse.py     SSE parsing/serialization (parse_sse_data, parse_sse_buffer, SseParser, sse_event); the LLM stream is not filtered, all blocks are persisted (display settings act client-side)
+  services/ssrf.py    LlmUrlValidator / validate_llm_base_url (SSRF protection for user-controlled LLM URLs)
+  services/files.py   Upload processing (streamed reading with byte cap, quota, expansion)
+app/static/               Frontend (static, no build step)
+  index.html          lean shell with partial placeholders
+  partials/           own HTML files: side-panel, chat-window,
                       settings-overlay, model-overlay, session-settings-overlay,
-                      edit-overlay (werden per js/html.js geladen)
-  css/                base.css, components.css, bubbles.css (variables-gesteuertes
-                      Bubble-Styling: Rolle + collapsed/expanded/selected),
+                      edit-overlay (loaded via js/html.js)
+  css/                base.css, components.css, bubbles.css (variable-driven
+                      bubble styling: role + collapsed/expanded/selected),
                       responsive.css
-  js/                 ES-Module: main, html, api, state, sessions, chat,
+  js/                 ES modules: main, html, api, state, sessions, chat,
                       bubbles, attachments, settings, models, sessionSettings, theme, payload, util, icons
 tests/
-  test_*.py           Python-Unit-Tests (pytest + httpx TestClient)
-  js/*.test.js        JS-Unit-Tests (node:test, ohne npm-Abhaengigkeiten)
-  e2e/                Playwright-GUI-Tests der User Journey (+ Mock-LLM)
+  test_*.py           Python unit tests (pytest + httpx TestClient)
+  js/*.test.js        JS unit tests (node:test, no npm dependencies)
+  e2e/                Playwright GUI tests of the user journey (+ mock LLM)
 ```
 
 ## Data storage
 
-- Genau eine **verschluesselte SQLite-Datei** (`data/users/<uid>.db.enc`, Fernet) mit Sessions, Messages, der Tabelle **`user_settings`** (globale serverseitige Einstellungen inkl. `default_model_id`), der Tabelle **`session_settings`** (Einstellungen pro Session inkl. `model_id`) und der Tabelle **`llm_models`** (LLM-Modell-Tiles mit Verbindungsdaten; `api_key` ist ein Secret und wird nie per API ausgeliefert). Alte flache LLM-Keys (`base`/`host`/`port`/`model`/`api_key`) werden beim Oeffnen der DB einmalig in ein Tile migriert (`q_migrate_legacy_llm_settings`).
-- uid und Verschluesselungsschluessel der DB werden aus dem **Server-Secret** abgeleitet (`single_user_identity` in `app/identity.py`) — es gibt keine lokale User-Tabelle und **keinen Login**: die App ist single-user.
-- Das SQL-Schema der DB liegt in [`app/db/schema.sql`](../app/db/schema.sql); Low-Level-Zugriff (SQLite/Crypto) nur in [`app/db/database.py`](../app/db/database.py), alle Aufrufe darueber laufen ueber das Repository [`app/services/store.py`](../app/services/store.py).
+- Exactly one **encrypted SQLite file** (`data/users/<uid>.db.enc`, Fernet) with sessions, messages, the **`user_settings`** table (global server-side settings incl. `default_model_id`), the **`session_settings`** table (per-session settings incl. `model_id`) and the **`llm_models`** table (LLM model tiles with connection data; `api_key` is a secret and is never served via API). Old flat LLM keys (`base`/`host`/`port`/`model`/`api_key`) are migrated once into a tile when the DB is opened (`q_migrate_legacy_llm_settings`).
+- The uid and the DB encryption key are derived from the **server secret** (`single_user_identity` in `app/identity.py`) — there is no local user table and **no login**: the app is single-user.
+- The DB SQL schema lives in [`app/db/schema.sql`](../app/db/schema.sql); low-level access (SQLite/crypto) only in [`app/db/database.py`](../app/db/database.py), all calls above that go through the repository [`app/services/store.py`](../app/services/store.py).
 
 ## Configuration (.env)
 
-Beim ersten Programmstart wird automatisch eine **`.env`** aus der gecheckten **`env-example`** erzeugt (die `.env` selbst ist gitignored; die Example-Datei heisst ohne fuehrenden Punkt, damit `.env*`-Ignore-Regeln sie nicht aus Versehen ausschliessen). Dort liegen alle globalen Variablen: Data-Root (`LEANCHAT_DATA_DIR`), Datenbankpfad (`LEANCHAT_USERS_DIR`), Server-Secret (`LEANCHAT_SECRET`), LLM-Endpunkt (`LEANCHAT_LLM_HOST`, `LEANCHAT_LLM_PORT`, `LEANCHAT_MODEL`, `LEANCHAT_API_KEY`), Host/Port (`LEANCHAT_HOST`, `LEANCHAT_PORT`). Alle Variablen werden in `app/config.py` (`AppConfig`) gelesen und liegen in der `.env`. Echte Systemumgebungsvariablen haben Vorrang vor der `.env`.
+On first start a **`.env`** is automatically created from the checked-in **`env-example`** (the `.env` itself is gitignored; the example file has no leading dot on purpose, so `.env*` ignore rules don't accidentally exclude it). All global variables live there: data root (`LEANCHAT_DATA_DIR`), database path (`LEANCHAT_USERS_DIR`), server secret (`LEANCHAT_SECRET`), LLM endpoint (`LEANCHAT_LLM_HOST`, `LEANCHAT_LLM_PORT`, `LEANCHAT_LLM_MODEL`, `LEANCHAT_API_KEY`), host/port (`LEANCHAT_HOST`, `LEANCHAT_PORT`). All variables are read in `app/config.py` (`AppConfig`) and live in the `.env`. Real system environment variables take precedence over the `.env`.
 
-**Sicherheit/Limits** (ebenfalls in der `.env`, siehe `env-example`):
+**Security/limits** (also in the `.env`, see `env-example`):
 
-- **SSRF-Schutz**: pro User einstellbare LLM-URLs werden serverseitig validiert (`validate_llm_base_url`): nur `http/https` ohne Credentials; private/Loopback-/Link-Local-/reservierte Ziele (z. B. Cloud-Metadata `169.254.169.254`) werden blockiert, sobald der Server nicht auf Loopback bindet — ausser `LEANCHAT_ALLOW_PRIVATE_LLM=1`. Upstream-Fehlermeldungen enthalten nur den HTTP-Status, nie den Response-Body.
-- **DoS-Limits**: Uploads werden gestreamt mit Byte-Cap gelesen (`LEANCHAT_MAX_UPLOAD_BYTES`, 413 bei Ueberschreitung), pro User gilt ein Attachment-Kontingent (`LEANCHAT_MAX_USER_STORAGE_BYTES`), und `/api/*`-Requests werden per Content-Length gedeckelt (`LEANCHAT_MAX_REQUEST_BYTES`, 413).
-- **Header**: jede Response traegt CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (Ausnahme: App-Seiten mit `?embed=1` erlauben Framing, siehe **Embed-Modus** in [features.md](features.md)); bei TLS (`LEANCHAT_SSL_CERTFILE`) zusaetzlich HSTS.
-- **Page-Visit-Stack**: der Server fuehrt einen Stack besuchter Seiten (`LEANCHAT_VISIT_STACK_SIZE`, Default 20). Da die App eine SPA ist, bekommt jede In-App-View (Session) einen eigenen URL-Pfad (`/s/<id>`, serverseitig als SPA-Route bedient): Der Client setzt ihn per History-API (`pushState`/`popstate`) und meldet ihn zusaetzlich an `POST /api/visits` — die Zurueck-Taste wechselt so auch innerhalb der App die zuletzt besuchte Session, und die Session-ID steht sichtbar in der Browser-URL.
+- **SSRF protection**: per-user configurable LLM URLs are validated server-side (`validate_llm_base_url`): only `http/https` without credentials; private/loopback/link-local/reserved targets (e.g. cloud metadata `169.254.169.254`) are blocked once the server does not bind to loopback — unless `LEANCHAT_ALLOW_PRIVATE_LLM=1`. Upstream error messages contain only the HTTP status, never the response body.
+- **DoS limits**: uploads are read streamed with a byte cap (`LEANCHAT_MAX_UPLOAD_BYTES`, 413 on overflow), a per-user attachment quota applies (`LEANCHAT_MAX_USER_STORAGE_BYTES`), and `/api/*` requests are capped via Content-Length (`LEANCHAT_MAX_REQUEST_BYTES`, 413).
+- **Headers**: every response carries CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` (exception: app pages with `?embed=1` allow framing, see **embed mode** in [features.md](features.md)); on TLS (`LEANCHAT_SSL_CERTFILE`) additionally HSTS.
+- **Page-visit stack**: the server keeps a stack of visited pages (`LEANCHAT_VISIT_STACK_SIZE`, default 20). Since the app is an SPA, every in-app view (session) gets its own URL path (`/s/<id>`, served server-side as an SPA route): the client sets it via the History API (`pushState`/`popstate`) and additionally reports it to `POST /api/visits` — the back button thus also switches between the most recently visited sessions within the app, and the session ID is visible in the browser URL.
 
 ## Tests
 
 ```bash
-python -m pytest                  # Python-Unit-Tests (API, DB, Krypto, Chat-Proxy, Security)
-npm test                          # JS-Unit-Tests (node:test)
-python -m ruff check app tests    # Lint (CI-Job `lint`)
-python -m mypy                    # Typecheck, strict (CI-Job `typecheck`)
-python -m pytest -m e2e tests/e2e # GUI-Tests mit Playwright (braucht `playwright install chromium`)
+python -m pytest                  # Python unit tests (API, DB, crypto, chat proxy, security)
+npm test                          # JS unit tests (node:test)
+python -m ruff check app tests    # Lint (CI job `lint`)
+python -m mypy                    # Typecheck, strict (CI job `typecheck`)
+python -m pytest -m e2e tests/e2e # GUI tests with Playwright (needs `playwright install chromium`)
 ```
 
-### User-Journey-GUI-Test manuell gegen ein echtes LLM
+### User-journey GUI test manually against a real LLM
 
-Der e2e-Test laeuft standardmaessig gegen den lokalen Mock-LLM. Der gleiche Test
-laesst sich manuell eins zu eins gegen ein echtes OpenAI-kompatibles LLM
-ausfuehren (Opt-in, nie automatisch):
+The e2e test runs by default against the local mock LLM. The same test can be
+run manually one to one against a real OpenAI-compatible LLM (opt-in, never
+automatic):
 
 ```bash
 export LEANCHAT_E2E_REAL_LLM=1
@@ -87,11 +87,11 @@ export LEANCHAT_E2E_API_KEY="sk-..."
 python -m pytest -m e2e tests/e2e
 ```
 
-Details siehe [e2e_real_llm.md](e2e_real_llm.md).
+Details see [e2e_real_llm.md](e2e_real_llm.md).
 
 ## Tech
 
-- Backend: FastAPI + uvicorn, httpx (SSE-Client zum LLM), cryptography (Fernet), argon2-cffi (Schluesselableitung), SQLite (stdlib)
-- Frontend: statische HTML/CSS + vanilla JS als ES-Module, kein Build-Tool
+- Backend: FastAPI + uvicorn, httpx (SSE client to the LLM), cryptography (Fernet), argon2-cffi (key derivation), SQLite (stdlib)
+- Frontend: static HTML/CSS + vanilla JS as ES modules, no build tool
 - OpenAI-compatible protocol: `POST {baseURL}/chat/completions`, `Authorization: Bearer {key}`, `stream: true`
 - Supports `delta.content`, `delta.reasoning_content` and `delta.tool_calls`

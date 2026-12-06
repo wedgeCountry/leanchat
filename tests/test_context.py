@@ -1,4 +1,4 @@
-"""Unit-Tests fuer app/services/context.py (LLM-History via app.models.LlmContext)."""
+"""Unit tests for app/services/context.py (LLM history via app.models.LlmContext)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ RealAsyncClient = httpx.AsyncClient
 
 
 def _db_row(mid, role, mtype, text, in_context=True, attachments=None):
-    """Zeilenform wie q_get_messages / GET /api/sessions/{id} (inkl. ts, session_id)."""
+    """Row shape like q_get_messages / GET /api/sessions/{id} (incl. ts, session_id)."""
     return {
         "id": mid,
         "session_id": "s1",
@@ -87,12 +87,12 @@ def test_attachments_become_content_parts_and_expand():
     msgs = [_msg(1, "user", "message", "lies die Datei", attachments=[{"id": 5, "name": "geheim.txt"}])]
     wire = build_llm_context(msgs, attachments_by_id={5: att}).compile()
     content = wire[0]["content"]
-    # reine Text-Parts werden zu einem String verschmolzen (expand_attachment_parts)
+    # purely textual parts are merged into one string (expand_attachment_parts)
     assert isinstance(content, str)
     assert "geheim.txt" in content and "abc" in content and "lies die Datei" in content
 
 
-# --- DB-Zeilen (q_get_messages-Format) parsen sicher in den Kontext ---
+# --- DB rows (q_get_messages format) parse safely into the context ---
 
 
 def test_db_rows_with_toolcall_and_toolresult_compile_to_valid_wire_format():
@@ -116,9 +116,9 @@ def test_db_rows_with_toolcall_and_toolresult_compile_to_valid_wire_format():
     assert json.loads(tc["function"]["arguments"]) == {"city": "Berlin"}
     tool_res = [m for m in wire if m["role"] == "tool"]
     assert len(tool_res) == 1
-    assert tool_res[0]["tool_call_id"] == "call_4"  # gepaart mit dem Toolcall
+    assert tool_res[0]["tool_call_id"] == "call_4"  # paired with the toolcall
     assert "21C" in tool_res[0]["content"]
-    # reasoning und System-Fehler (in_context=False) fehlen
+    # reasoning and system errors (in_context=False) are missing
     assert not any(m["role"] == "system" and m.get("content") == "Fehler: HTTP 500" for m in wire)
     assert not any(m.get("content") == "denke..." for m in wire)
 
@@ -134,23 +134,23 @@ def test_db_rows_malformed_tool_text_do_not_crash():
     ]
     wire = build_llm_context(rows).compile()
     tool_calls = [m for m in wire if m.get("tool_calls")]
-    # alle gepaarten Calls landen in EINEM assistant-Message; der dritte Call hat kein
-    # Result und wird verworfen (kein ungueltiges dangling tool_calls im Request)
+    # all paired calls land in ONE assistant message; the third call has no result and
+    # is discarded (no invalid dangling tool_calls in the request)
     assert len(tool_calls) == 1
     assert len(tool_calls[0]["tool_calls"]) == 2
     assert tool_calls[0]["tool_calls"][0]["function"]["arguments"] == "{}"
     tool_res = [m for m in wire if m["role"] == "tool"]
-    assert len(tool_res) == 2  # beide Results gepaart (FIFO)
+    assert len(tool_res) == 2  # both results paired (FIFO)
     assert {r["tool_call_id"] for r in tool_res} == {c["id"] for c in tool_calls[0]["tool_calls"]}
     assert wire[-1] == {"role": "user", "content": ""}
 
 
 def test_parallel_toolcalls_group_into_one_assistant_message_before_their_tool_results():
-    """Deep-Research-Stream mit parallelen Toolcalls: tool_calls [0,1] in einem Delta,
-    danach tool_results [0,1] -> DB-Reihenfolge toolcall, toolcall, toolresult, toolresult.
-    Daraus muss EIN assistant-Message mit beiden tool_calls direkt gefolgt von beiden
-    tool-Messages werden - ein tool-Result vor dem assistant-Message (oder vor seinem
-    tool_call) waere ungueltig (422) bzw. das Modell sieht die Ergebnisse nicht."""
+    """Deep-research stream with parallel tool calls: tool_calls [0,1] in one delta, then
+    tool_results [0,1] -> DB order toolcall, toolcall, toolresult, toolresult. This must
+    become ONE assistant message with both tool_calls directly followed by both tool
+    messages - a tool result before the assistant message (or before its tool_call)
+    would be invalid (422) or the model never sees the results."""
     rows = [
         _db_row(1, "user", "message", "Recherchiere X"),
         _db_row(2, "assistant", "toolcall", 'search({"q":"a"})'),
@@ -167,7 +167,7 @@ def test_parallel_toolcalls_group_into_one_assistant_message_before_their_tool_r
     tool_res = [m for m in wire if m["role"] == "tool"]
     assert [r["tool_call_id"] for r in tool_res] == ["call_2", "call_3"]
     assert [r["content"] for r in tool_res] == ["search: ERGEBNIS A", "search: ERGEBNIS B"]
-    # assistant-Message mit tool_calls steht direkt vor ALLEN tool-Messages
+    # the assistant message with tool_calls comes directly before ALL tool messages
     idx = wire.index(tool_call_msgs[0])
     assert wire[idx + 1]["role"] == "tool" and wire[idx + 2]["role"] == "tool"
     assert wire[0] == {"role": "user", "content": "Recherchiere X"}
@@ -175,8 +175,8 @@ def test_parallel_toolcalls_group_into_one_assistant_message_before_their_tool_r
 
 
 def test_deselected_toolresult_drops_whole_tool_group_instead_of_dangling_tool_calls():
-    """Nur die Toolresult-Bubbles abwaehlen: der zugehoerige Toolcall darf nicht als
-    assistant-Message mit unbeantworteten tool_calls im Request landen (422)."""
+    """Deselect only the toolresult bubbles: the associated tool call must not end up in
+    the request as an assistant message with unanswered tool_calls (422)."""
     rows = [
         _db_row(1, "user", "message", "Recherchiere X"),
         _db_row(2, "assistant", "toolcall", 'search({"q":"a"})'),
@@ -192,8 +192,8 @@ def test_deselected_toolresult_drops_whole_tool_group_instead_of_dangling_tool_c
 
 
 def test_partially_deselected_results_keep_only_complete_pairs():
-    """Von zwei parallelen Toolcalls nur ein Result im Kontext: nur das vollstaendige
-    Paar (erster Call + erstes Result) wird gesendet, das Request bleibt gueltig."""
+    """Of two parallel tool calls only one result in the context: only the complete pair
+    (first call + first result) is sent, the request stays valid."""
     rows = [
         _db_row(1, "user", "message", "Recherchiere X"),
         _db_row(2, "assistant", "toolcall", 'search({"q":"a"})'),
@@ -211,9 +211,9 @@ def test_partially_deselected_results_keep_only_complete_pairs():
 
 
 def test_tool_call_assistant_message_sends_empty_string_content():
-    """Reine tool_call-assistant-Messages senden "content": "" - weder null noch ein
-    fehlendes content-Feld passiert jedes Pydantic-Modell (str wie Optional[str]);
-    beides gibt sonst 422, bevor der Request den Completion-Endpoint erreicht."""
+    """Pure tool_call assistant messages send "content": "" - neither null nor a missing
+    content field passes every Pydantic model (str like Optional[str]); both otherwise
+    yield 422 before the request reaches the completion endpoint."""
     rows = [
         _db_row(1, "user", "message", "Wetter?"),
         _db_row(2, "assistant", "toolcall", 'get_weather({"city":"Berlin"})'),
@@ -227,9 +227,8 @@ def test_tool_call_assistant_message_sends_empty_string_content():
 
 
 def test_tool_calls_merge_into_preceding_assistant_content_message():
-    """assistant-Content direkt vor Toolcalls wird mit den tool_calls zu EINEM
-    assistant-Message gemerged - zwei assistant-Messages hintereinander liefern bei
-    strikten LLM-Servern 422."""
+    """assistant content directly before tool calls is merged with the tool_calls into ONE
+    assistant message - two assistant messages in a row yield 422 on strict LLM servers."""
     rows = [
         _db_row(1, "user", "message", "Recherchiere X"),
         _db_row(2, "assistant", "message", "Ich recherchiere das fuer dich ..."),
@@ -245,10 +244,10 @@ def test_tool_calls_merge_into_preceding_assistant_content_message():
         assert not (wire[i]["role"] == "assistant" and wire[i - 1]["role"] == "assistant"), f"consecutive assistant at {i}"
     assistant_msgs = [m for m in wire if m["role"] == "assistant"]
     assert len(assistant_msgs) == 1
-    # beide tool_calls landen gemerged im vorausgehenden assistant-Content-Message
+    # both tool_calls are merged into the preceding assistant content message
     assert assistant_msgs[0]["content"] == "Ich recherchiere das fuer dich ..."
     assert [c["id"] for c in assistant_msgs[0]["tool_calls"]] == ["call_3", "call_4"]
-    # die tool-Messages folgen direkt auf dieses eine assistant-Message (nicht dazwischen)
+    # the tool messages follow this one assistant message directly (not in between)
     idx = wire.index(assistant_msgs[0])
     tool_res = [m for m in wire if m["role"] == "tool"]
     assert [wire[idx + 1], wire[idx + 2]] == tool_res
@@ -257,7 +256,7 @@ def test_tool_calls_merge_into_preceding_assistant_content_message():
 
 
 def test_toolresult_without_preceding_toolcall_is_skipped():
-    """Eine tool-Message ohne passenden tool_call ist ungueltig (422 bei strikten Servern)."""
+    """A tool message without a matching tool_call is invalid (422 on strict servers)."""
     rows = [
         _db_row(1, "assistant", "toolresult", "f: ok"),
         _db_row(2, "user", "message", "Hallo"),
@@ -267,7 +266,7 @@ def test_toolresult_without_preceding_toolcall_is_skipped():
 
 
 def test_excluded_toolcall_drops_its_toolresult_from_wire():
-    """Kontext-Checkbox am Tool-Call abwaehlen -> Tool-Result landet nicht als orphan im Request."""
+    """Deselect the context checkbox on the tool call -> the tool result does not end up as an orphan in the request."""
     rows = [
         _db_row(1, "user", "message", "Wetter in Berlin?"),
         _db_row(2, "assistant", "toolcall", 'get_weather({"city":"Berlin"})', in_context=False),
@@ -291,15 +290,15 @@ def test_empty_system_message_is_never_sent_to_llm():
 
 
 def test_whitespace_only_system_prompt_setting_is_not_sent():
-    """Whitespace-only-Prompt aus den Settings darf nicht als leere system-Message raus
-    (UI blendet die Bubble aus; strikte LLM-Server wuerden sonst 422 liefern)."""
+    """A whitespace-only prompt from the settings must not go out as an empty system message
+    (the UI hides the bubble; strict LLM servers would otherwise return 422)."""
     wire = build_llm_context([_msg(1, "user", "message", "Hallo")], system_prompt="   ").compile()
     assert wire == [{"role": "user", "content": "Hallo"}]
 
 
 def test_session_system_message_identical_to_settings_prompt_is_not_duplicated():
-    """Settings-Prompt + identische System-Message in der Session -> Prompt nur einmal im
-    Request (sonst steht er zweimal im Wire und die Bubble doppelt in der UI)."""
+    """Settings prompt + identical system message in the session -> prompt only once in the
+    request (otherwise it appears twice on the wire and the bubble twice in the UI)."""
     rows = [
         _db_row(1, "system", "message", "Du bist nett."),
         _db_row(2, "user", "message", "Hallo"),
@@ -319,8 +318,8 @@ def test_session_system_message_different_from_settings_prompt_is_kept():
 
 
 def test_db_session_messages_roundtrip_through_api(client, auth_headers, monkeypatch):
-    """End-to-end: Toolcall/Toolresult landen in der DB und werden beim naechsten
-    Request als gueltige tool_calls-/tool-Messages an das LLM geschickt."""
+    """End-to-end: toolcall/toolresult land in the DB and are sent to the LLM as valid
+    tool_calls/tool messages on the next request."""
     sse = (
         b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"get_weather","arguments":"{\\"city\\":\\"Berlin\\"}"}}]}}]}\n\n'
         b'data: {"choices":[{"delta":{"tool_results":[{"index":0,"name":"get_weather","result":"{\\"temp\\":\\"21C\\"}"}]}}]}\n\n'
@@ -355,7 +354,7 @@ def test_db_session_messages_roundtrip_through_api(client, auth_headers, monkeyp
             break
         time.sleep(0.05)
 
-    # naechster Request baut den Kontext aus den DB-Nachrichten
+    # the next request builds the context from the DB messages
     seen.clear()
     client.post(
         f"/api/sessions/{sid}/messages",
@@ -396,11 +395,11 @@ def _run_generation(client, auth_headers, sid):
 
 
 def test_parallel_toolcalls_roundtrip_through_api_stay_valid_for_next_request(client, auth_headers, monkeypatch):
-    """Deep-Research-Stream mit parallelen Toolcalls (tool_calls [0,1] in einem Delta,
-    dann tool_results [0,1]): Beim naechsten Request muessen beide tool_calls in EINEM
-    assistant-Message direkt gefolgt von beiden tool-Messages an das LLM gehen - sonst
-    lehnt ein strikter Server das Request ab (422) bzw. sieht das Modell die langen
-    Tool-Ergebnisse nicht ('nicht genug Kontext')."""
+    """Deep-research stream with parallel tool calls (tool_calls [0,1] in one delta, then
+    tool_results [0,1]): on the next request both tool_calls must go to the LLM in ONE
+    assistant message directly followed by both tool messages - otherwise a strict server
+    rejects the request (422) or the model never sees the long tool results
+    ('not enough context')."""
     sse = (
         b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"search","arguments":"{\\"q\\":\\"a\\"}"}},{"index":1,"function":{"name":"search","arguments":"{\\"q\\":\\"b\\"}"}}]}}]}\n\n'
         b'data: {"choices":[{"delta":{"tool_results":[{"index":0,"name":"search","result":"ERGEBNIS A"},{"index":1,"name":"search","result":"ERGEBNIS B"}]}}]}\n\n'
@@ -427,7 +426,7 @@ def test_parallel_toolcalls_roundtrip_through_api_stay_valid_for_next_request(cl
     )
     _run_generation(client, auth_headers, sid)
 
-    # naechster Request baut den Kontext aus den DB-Nachrichten (Reihenfolge:
+    # the next request builds the context from the DB messages (order:
     # toolcall, toolcall, toolresult, toolresult)
     seen.clear()
     client.post(
@@ -446,7 +445,7 @@ def test_parallel_toolcalls_roundtrip_through_api_stay_valid_for_next_request(cl
     assert len(tool_res) == 2
     assert [r["tool_call_id"] for r in tool_res] == ["call_2", "call_3"]
     assert [r["content"] for r in tool_res] == ["search: ERGEBNIS A", "search: ERGEBNIS B"]
-    # EIN assistant-Message mit beiden tool_calls, direkt gefolgt von beiden tool-Messages
+    # ONE assistant message with both tool_calls, directly followed by both tool messages
     idx = msgs.index(tc_msgs[0])
     assert msgs[idx + 1]["role"] == "tool" and msgs[idx + 2]["role"] == "tool"
     assert msgs[0] == {"role": "user", "content": "Recherchiere X"}

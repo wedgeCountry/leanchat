@@ -1,9 +1,9 @@
-"""LLM-Kontext (Chat-History) aus den Session-Nachrichten aufbauen.
+"""Build the LLM context (chat history) from the session messages.
 
-Nutzt ``app.models.LlmContext``: System-Prompt zuerst,
-dann die Nachrichten in Reihenfolge. Toolcalls werden als ``assistant``-Message
-mit ``tool_calls`` uebersetzt, Tool-Ergebnisse als gepaarte ``tool``-Message -
-damit kann das Modell Tool-Calls von normalem Text unterscheiden.
+Uses ``app.models.LlmContext``: system prompt first, then the messages in order.
+Tool calls are translated as an ``assistant`` message with ``tool_calls``, tool
+results as paired ``tool`` messages - so the model can distinguish tool calls from
+normal text.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from .files import expand_attachment_parts
 
 
 def _parse_toolcall(text: str) -> dict[str, str]:
-    """Text einer Toolcall-Message -> {"name", "arguments"} (JSON oder ``name(args)``)."""
+    """Text of a toolcall message -> {"name", "arguments"} (JSON or ``name(args)``)."""
     try:
         data = json.loads(text)
         if isinstance(data, dict) and data.get("name"):
@@ -42,26 +42,26 @@ def build_llm_context(
     system_prompt: str = "",
     attachments_by_id: Mapping[int, Attachment] | None = None,
 ) -> LlmContext:
-    """Session-Nachrichten (DB-Format) -> LlmContext; ``compile()`` liefert die Wire-Messages."""
+    """Session messages (DB format) -> LlmContext; ``compile()`` returns the wire messages."""
     ctx = LlmContext()
-    # Whitespace-only-Prompt nicht senden (UI blendet ihn ebenso aus; sonst 422 vom LLM-Server)
+    # Do not send a whitespace-only prompt (the UI hides it too; otherwise 422 from the LLM server)
     prompt = (system_prompt or "").strip()
     if prompt:
         ctx.add_system_prompt(system_prompt)
     wire: list[dict[str, Any]] = []
-    pending_calls: list[dict[str, Any]] = []  # gepufferte tool_calls der aktuellen Tool-Gruppe
-    pending_results: list[str] = []  # gepufferte tool_results der aktuellen Tool-Gruppe
+    pending_calls: list[dict[str, Any]] = []  # buffered tool_calls of the current tool group
+    pending_results: list[str] = []  # buffered tool_results of the current tool group
     tool_seq = 0
 
     def _flush_tool_group() -> None:
-        # Nur vollstaendige Paare senden: alle tool_calls der Gruppe in EIN assistant-
-        # Message (kanonische Form fuer parallele Calls), direkt gefolgt von ihren
-        # tool-Messages in derselben Reihenfolge. Ein tool_call ohne tool_result (z. B.
-        # Result per Kontext-Checkbox abwaehlt) wuerde das Request ungueltig machen (422).
-        # Zwei weitere 422-Fallen strikter Server werden vermieden: reine tool_call-
-        # Messages senden "content": "" (leerer String statt null/fehlendem Feld) und
-        # die tool_calls werden in eine unmittelbar vorausgehende assistant-Content-
-        # Message gemerged statt ein zweites assistant-Message hintereinander zu erzeugen.
+        # Only send complete pairs: all tool_calls of the group in ONE assistant
+        # message (canonical form for parallel calls), directly followed by their
+        # tool messages in the same order. A tool_call without tool_result (e.g.
+        # result deselected via the context checkbox) would make the request invalid (422).
+        # Two more 422 traps of strict servers are avoided: pure tool_call messages
+        # send "content": "" (empty string instead of null/missing field) and the
+        # tool_calls are merged into an immediately preceding assistant content
+        # message instead of creating a second assistant message in a row.
         n = min(len(pending_calls), len(pending_results))
         if n:
             if wire and wire[-1]["role"] == "assistant":
@@ -88,14 +88,14 @@ def build_llm_context(
         elif mtype == "toolresult":
             pending_results.append(text)
         elif mtype == "reasoning":
-            continue  # Thinking wird nicht an das Modell gesendet
+            continue  # thinking is not sent to the model
         else:
             _flush_tool_group()
-            # leere System-Nachricht nicht an das LLM senden (sonst 422) und nie anzeigen
+            # do not send an empty system message to the LLM (otherwise 422) and never display it
             if role == "system" and not text.strip():
                 continue
-            # System-Message aus der Session, die identisch mit dem Settings-Prompt ist,
-            # nicht doppelt senden (sonst steht der Prompt zweimal im Request)
+            # do not send a session system message identical to the settings prompt twice
+            # (otherwise the prompt appears twice in the request)
             if role == "system" and prompt and text.strip() == prompt:
                 continue
             content: Any = text

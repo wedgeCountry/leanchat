@@ -1,10 +1,10 @@
-// Soft-Tastatur auf Mobilgeraeten: ohne interactive-widget=resizes-content
-// (siehe index.html) schrumpft beim Oeffnen der Tastatur nur der Visual
-// Viewport, das 100%-Layout bleibt an der vollen Layout-Hoehe haengen - der
-// Composer wird verdeckt bzw. loest sich nach einem Pan des Windows vom
-// unteren Rand. Deshalb wird hier die Root-Hoehe an den Visual Viewport
-// gekoppelt und ein bestehender Pan zurueckgesetzt (sonst schwebt der
-// Composer mit leerem Streifen ueber der Tastatur).
+// Soft keyboard on mobile devices: without interactive-widget=resizes-content
+// (see index.html) only the visual viewport shrinks when the keyboard opens,
+// the 100% layout stays at the full layout height - the
+// composer gets covered or detaches from the window after a pan of the
+// bottom edge. Therefore the root height is coupled to the visual viewport here
+// and an existing pan is reset (otherwise the
+// composer floats with an empty strip above the keyboard).
 
 export function applyVisualViewport(root, win) {
   const vv = win.visualViewport;

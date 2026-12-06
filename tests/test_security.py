@@ -1,4 +1,4 @@
-"""Security-Tests: SSRF-Schutz fuer LLM-URLs, Security-Header, Request-Size-Limit, TLS-Cookie."""
+"""Security-Tests: SSRF protection for LLM-URLs, Security-Header, Request-Size-Limit, TLS-Cookie."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from app.main import create_app
 from app.services.ssrf import validate_llm_base_url
 
 
-# --- validate_llm_base_url (Unit; IP-Literale brauchen kein DNS) ---
+# --- validate_llm_base_url (Unit; IP-Literale brauchen no DNS) ---
 
 
 def test_validate_allows_public_ip_literals():
@@ -68,7 +68,7 @@ def test_validate_blocks_unresolvable_host():
 
 
 def _public_client(tmp_path):
-    """App mit oeffentlichem Bind (0.0.0.0) -> allow_private_llm aus."""
+    """App with oeffentlichem Bind (0.0.0.0) -> allow_private_llm from."""
     data = tmp_path / "data"
     cfg = AppConfig(
         data_dir=data,
@@ -81,7 +81,7 @@ def _public_client(tmp_path):
 
 
 def test_loopback_bind_auto_allows_private_llm(client, app):
-    """Test-App bindet 127.0.0.1 -> private LLM-Ziele bleiben erlaubt (Dev-Default)."""
+    """Test-App bindet 127.0.0.1 -> private LLM-Ziele remain erlaubt (Dev-Default)."""
     assert app.state.config.host == "127.0.0.1"
     assert app.state.config.allow_private_llm is True
 
@@ -104,7 +104,7 @@ def test_settings_test_rejects_private_base_on_public_bind(tmp_path):
 def test_chat_rejects_malformed_base_url(client, auth_headers):
     sid_res = client.post("/api/sessions", json={"name": "S"}, headers=auth_headers)
     sid = sid_res.json()["id"]
-    # erster Tile-Eintrag wird automatisch zum Standard -> Chat nutzt dessen base
+    # first tile entry automatically becomes the default -> chat uses its base
     res = client.post("/api/settings/models", json={"base": "file:///etc/passwd"}, headers=auth_headers)
     assert res.status_code == 201, res.text
     res = client.post("/api/chat", json={"session_id": sid, "messages": [{"role": "user", "content": "x"}]}, headers=auth_headers)
@@ -123,8 +123,8 @@ def test_security_headers_on_app_pages(client):
     csp = res.headers["Content-Security-Policy"]
     assert "default-src 'self'" in csp
     assert "script-src 'self'" in csp
-    assert "unsafe-inline" not in csp  # App braucht keine Inline-Skripte
-    assert "Strict-Transport-Security" not in res.headers  # ohne TLS kein HSTS
+    assert "unsafe-inline" not in csp  # App braucht no Inline-Skripte
+    assert "Strict-Transport-Security" not in res.headers  # without TLS no HSTS
 
 
 def test_embed_param_allows_framing_on_app_pages(client):
@@ -142,9 +142,9 @@ def test_embed_param_does_not_relax_api(client):
 
 
 def test_static_modules_send_cache_control_no_cache(client):
-    # Regression: ohne Cache-Control bedienen Browser statische ES-Module aus dem
-    # Heuristik-Cache; nach einem Deploy mischt das alte/neue Module und das
-    # Linken des Modul-Graphen schlaegt fehl (App startet nicht mehr).
+    # Regression: without Cache-Control bedienen Browser statische It-Module from the
+    # heuristic cache; after a deploy mixes the old/new modules and the
+    # Linken the Modul-Graphen schlaegt fehl (App startet not mehr).
     for path in ("/", "/js/util.js", "/js/chat.js", "/css/base.css", "/partials/chat-window.html"):
         res = client.get(path)
         assert res.status_code == 200, path
@@ -157,7 +157,7 @@ def test_hsts_with_tls(tmp_path):
         data_dir=data,
         secret="s",
         users_dir=data / "u",
-        ssl_certfile=Path("cert.pem"),  # muss nicht existieren (nur Flag)
+        ssl_certfile=Path("cert.pem"),  # muss not existieren (only Flag)
         ssl_keyfile=Path("key.pem"),
     )
     app = create_app(config=cfg)
@@ -179,6 +179,6 @@ def test_request_size_limit_returns_413(client, auth_headers, app):
 
 
 def test_request_size_limit_ignores_non_api_paths(client):
-    # Nicht-API-Pfade werden nicht vom /api-Limit erfasst
+    # Not-API-Pfade are not of the /API-Limit erfasst
     res = client.get("/js/main.js")
     assert res.status_code == 200

@@ -1,10 +1,9 @@
-"""Serverseitige Datei-Verarbeitung fuer Anhaenge.
+"""Server-side file processing for attachments.
 
-Der Client laedt die Rohdatei hoch (Multipart-Form); hier wird entschieden,
-ob es sich um eine Textdatei handelt, sie als UTF-8 dekodiert (mit explizitem
-Kuerzungs-Marker jenseits des Limits) bzw. als Data-URL (Bilder) aufbereitet.
-Beim LLM-Request werden Anhang-Referenzen (``attachment_id`` in Content-Parts)
-in die verarbeiteten Content-Parts expandiert.
+The client uploads the raw file (multipart form); here it is decided whether it is
+a text file, decoded as UTF-8 (with an explicit truncation marker beyond the limit)
+or prepared as a data URL (images). In the LLM request, attachment references
+(``attachment_id`` in content parts) are expanded into the processed content parts.
 """
 
 from __future__ import annotations
@@ -26,13 +25,13 @@ class UploadTooLarge(ValueError):
 
 
 class AsyncUploadReader(Protocol):
-    """Was read_upload_capped braucht: ein asynchrones read (z. B. fastapi.UploadFile)."""
+    """What read_upload_capped needs: an async read (e.g. fastapi.UploadFile)."""
 
     async def read(self, size: int = -1) -> bytes: ...
 
 
 async def read_upload_capped(file: AsyncUploadReader, limit: int) -> bytes:
-    """Byte-Cap beim Streamen, damit ein grosser Body nicht komplett in den RAM geht."""
+    """Byte cap while streaming, so a large body does not go entirely into RAM."""
     raw = bytearray()
     while True:
         chunk = await file.read(UPLOAD_READ_CHUNK)
@@ -70,7 +69,7 @@ def is_text_file(name: str, mime: str) -> bool:
 
 
 def process_upload(name: str, mime: str, raw: bytes, max_bytes: int = MAX_UPLOAD_BYTES) -> Attachment:
-    """Bereitet eine hochgeladene Datei fuer die Speicherung und den LLM-Request auf."""
+    """Prepares an uploaded file for storage and the LLM request."""
     mime = (mime or "").lower() or "application/octet-stream"
     if len(raw) > max_bytes:
         raise UploadTooLarge(f"Datei zu gross ({len(raw)} Bytes, Limit {max_bytes})")
@@ -101,11 +100,11 @@ def expand_attachment_parts(
     messages: list[dict[str, Any]],
     attachments_by_id: Mapping[int, Attachment],
 ) -> list[dict[str, Any]]:
-    """Ersetzt Content-Parts mit ``attachment_id`` durch die serverseitig aufbereiteten Parts.
+    """Replaces content parts with ``attachment_id`` with the server-side processed parts.
 
-    Rein textuelle Content-Listen werden zu einem einzigen String verschmolzen:
-    manche LLM-Server verlangen ``content`` als String und antworten sonst mit
-    HTTP 422. Nur bei Bild-Parts bleibt die Listenform (image_url) erhalten.
+    Purely textual content lists are merged into a single string: some LLM servers
+    require ``content`` as a string and otherwise answer HTTP 422. Only with image
+    parts the list form (image_url) is kept.
     """
     for m in messages:
         content = m.get("content")

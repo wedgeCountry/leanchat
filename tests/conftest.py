@@ -9,7 +9,7 @@ from app.main import create_app
 
 @pytest.fixture()
 def config(tmp_path):
-    """App-Config komplett ueber das Objekt gesteuert - keine Systemvariablen noetig."""
+    """App config fully controlled via the object - no system variables needed."""
     data = tmp_path / "data"
     return AppConfig(
         data_dir=data,
@@ -34,14 +34,14 @@ def client(app):
 
 @pytest.fixture()
 def auth_headers(client):
-    """Kein Login mehr noetig (Single-User) - leere Headers genuegen."""
+    """No login needed anymore (single-user) - empty headers are enough."""
     return {}
 
 
 @pytest.fixture()
 def stalled_sse_server():
-    """Realer Loopback-Server, der nach einem SSE-Chunk haengt (Verbindung offen, keine
-    weiteren Bytes) - simuliert einen haengenden LLM-Upstream-Read. Liefert den Port."""
+    """Real loopback server that hangs after one SSE chunk (connection open, no
+    more bytes) - simulates a hung LLM upstream read. Returns the port."""
     import socket
     import threading
     import time

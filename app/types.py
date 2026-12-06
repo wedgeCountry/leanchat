@@ -1,8 +1,8 @@
-"""Getypte interne Datenstrukturen (DB-Zeilen, User-Identitaet, Message-Input).
+"""Typed internal data structures (DB rows, user identity, message input).
 
-Als TypedDicts, damit der bestehende dict-Zugriff (``user["uid"]``) erhalten bleibt
-und mypy Schluessel und Typen prueft. Die Grenz-Models (API-Requests/Responses in
-app/models.py, AppConfig in app/config.py) sind Pydantic-Models mit Validierung.
+As TypedDicts, so the existing dict access (``user["uid"]``) stays and mypy checks
+keys and types. The boundary models (API requests/responses in app/models.py,
+AppConfig in app/config.py) are Pydantic models with validation.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 
 class UserIdentity(TypedDict):
-    """Aus dem Server-Secret abgeleitete lokale Single-User-Identitaet (app/identity.py:single_user_identity)."""
+    """Local single-user identity derived from the server secret (app/identity.py:single_user_identity)."""
 
     uid: str
     email: str
@@ -21,7 +21,7 @@ class UserIdentity(TypedDict):
 
 
 class SessionRow(TypedDict):
-    """Eine Zeile aus ``sessions`` (DB-Format)."""
+    """A row from ``sessions`` (DB format)."""
 
     id: str
     name: str
@@ -30,7 +30,7 @@ class SessionRow(TypedDict):
 
 
 class MessageRow(TypedDict):
-    """Eine Zeile aus ``messages`` (DB-Format, inkl. session_id; ts = created_at in ms)."""
+    """A row from ``messages`` (DB format, incl. session_id; ts = created_at in ms)."""
 
     id: int
     session_id: str
@@ -47,7 +47,7 @@ class _MessageInputBase(TypedDict):
 
 
 class MessageInput(_MessageInputBase, total=False):
-    """Neue Message fuer q_add_message (``role`` ist Pflicht, der Rest optional)."""
+    """New message for q_add_message (``role`` is required, the rest optional)."""
 
     type: str
     text: str
@@ -57,7 +57,7 @@ class MessageInput(_MessageInputBase, total=False):
 
 
 class SessionSettingRow(TypedDict):
-    """Eine Zeile aus ``session_settings`` (DB-Format)."""
+    """A row from ``session_settings`` (DB format)."""
 
     session_id: str
     key: str
@@ -65,7 +65,7 @@ class SessionSettingRow(TypedDict):
 
 
 class LlmModelRow(TypedDict):
-    """Eine Zeile aus ``llm_models`` (DB-Format)."""
+    """A row from ``llm_models`` (DB format)."""
 
     id: int
     provider: str
@@ -77,7 +77,7 @@ class LlmModelRow(TypedDict):
 
 
 class AttachmentRow(TypedDict):
-    """Eine Zeile aus ``attachments`` (DB-Format)."""
+    """A row from ``attachments`` (DB format)."""
 
     id: int
     session_id: str

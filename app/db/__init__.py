@@ -1,1 +1,1 @@
-"""Datenbankzugriff: verschluesselte SQLite-Dateien pro User."""
+"""Database access: encrypted SQLite files per user."""

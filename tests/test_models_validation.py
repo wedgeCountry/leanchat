@@ -1,6 +1,6 @@
-"""Unit-Tests fuer die Pydantic-Validierung der API-Models (app/models.py).
+"""Unit tests for the Pydantic validation of the API models (app/models.py).
 
-Ungueltige Eingaben muessen mit 422 abgelehnt werden, bevor Router-Code laeuft.
+Invalid inputs must be rejected with 422 before router code runs.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def test_settings_reject_invalid_theme(client, auth_headers):
 
 
 def test_chat_rejects_missing_fields(client, auth_headers):
-    # nur session_id ist Pflicht; Modell/Verbindung kommen serverseitig aus dem Tile
+    # only session_id is required; model/connection come server-side from the tile
     assert client.post("/api/chat", json={}, headers=auth_headers).status_code == 422
     assert client.post("/api/chat", json={"session_id": "x" * 65}, headers=auth_headers).status_code == 422
 

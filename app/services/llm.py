@@ -1,9 +1,9 @@
-"""HTTP-Client fuer den OpenAI-kompatiblen LLM-Endpunkt (Chat-Completions als SSE-Stream).
+"""HTTP client for the OpenAI-compatible LLM endpoint (chat completions as SSE stream).
 
-``LlmClient`` kapselt base_url/api_key/timeout; ``stream_completion`` und
-``check_llm_connection`` sind schlanke module-level Hüllen fuer die Aufrufer
-(MessageService, Settings-Test). Abort wird ueber ``race_abort`` gegen das
-Oeffnen der Response und jeden Chunk-Read geracet.
+``LlmClient`` encapsulates base_url/api_key/timeout; ``stream_completion`` and
+``check_llm_connection`` are thin module-level wrappers for the callers
+(MessageService, settings test). Abort is raced via ``race_abort`` against opening
+the response and every chunk read.
 """
 
 from __future__ import annotations
@@ -22,16 +22,16 @@ T = TypeVar("T")
 
 
 def filter_request_messages(messages: list[dict[str, Any]], show_system_prompt: bool) -> list[dict[str, Any]]:
-    """Serverseitiges Filtern des Requests: System-Prompt nur mitsenden, wenn aktiviert."""
+    """Server-side filtering of the request: only include the system prompt when enabled."""
     if show_system_prompt:
         return messages
     return [m for m in messages if m.get("role") != "system"]
 
 
 async def race_abort(awaitable: Awaitable[T], abort: asyncio.Event | None) -> tuple[T | None, bool]:
-    """Await ``awaitable``, es sei denn ``abort`` feuert zuerst -> ``(result, aborted)``.
+    """Await ``awaitable`` unless ``abort`` fires first -> ``(result, aborted)``.
 
-    Beim Abort wird das haengende Awaitable gecancelt.
+    On abort the hanging awaitable is cancelled.
     """
     if abort is None:
         return await awaitable, False
@@ -51,10 +51,10 @@ async def race_abort(awaitable: Awaitable[T], abort: asyncio.Event | None) -> tu
 
 
 async def aiter_until_abort(chunks: AsyncIterator[bytes], abort: asyncio.Event | None) -> AsyncIterator[bytes]:
-    """Liefert Chunks wie ``chunks``, endet aber sofort, sobald ``abort`` gesetzt ist.
+    """Yields chunks like ``chunks``, but ends immediately once ``abort`` is set.
 
-    Der haengende Read wird gecancelt: ein Abort wirkt damit auch dann, wenn das
-    LLM (noch) keine weiteren Chunks liefert.
+    The hung read is cancelled: an abort thus also works when the LLM (still)
+    delivers no further chunks.
     """
     if abort is None:
         async for chunk in chunks:
@@ -72,7 +72,7 @@ async def aiter_until_abort(chunks: AsyncIterator[bytes], abort: asyncio.Event |
 
 
 class LlmClient:
-    """Client fuer einen OpenAI-kompatiblen Endpunkt (base_url + api_key)."""
+    """Client for an OpenAI-compatible endpoint (base_url + api_key)."""
 
     def __init__(
         self,
@@ -98,11 +98,10 @@ class LlmClient:
         return headers
 
     async def check_connection(self, model: str = "") -> tuple[bool, str, list[str]]:
-        """Prueft Erreichbarkeit, API-Schluessel und (falls ``model`` gesetzt) die
-        Modell-Verfuegbarkeit ueber GET {base}/models. Rueckgabe: (ok, detail, offered) -
-        ``offered`` ist die Liste der Modell-IDs aus /models (leer, wenn nicht auswertbar).
-        Die Detail-Meldungen sind self-beschreibend und unterscheiden: nicht erreichbar /
-        401 / 403 / HTTP x / Modell nicht angeboten."""
+        """Checks reachability, API key and (if ``model`` is set) model availability via
+        GET {base}/models. Returns: (ok, detail, offered) - ``offered`` is the list of
+        model IDs from /models (empty if not evaluable). The detail messages are
+        self-describing and distinguish: unreachable / 401 / 403 / HTTP x / model not offered."""
         url = self._base_url + "/models"
         try:
             async with self._client_factory(timeout=5.0) as client:
@@ -124,7 +123,7 @@ class LlmClient:
                 shown = ", ".join(offered[:5]) + (" …" if len(offered) > 5 else "")
                 return False, f"Modell „{model}“ nicht verfügbar auf {url} (angeboten: {shown})", offered
             return True, f"Modell „{model}“ verfügbar", offered
-        # leeres Modell oder nicht auswertbare Liste: Erreichbarkeit ok, Modell nicht pruefbar
+        # empty model or non-evaluable list: reachability ok, model not checkable
         return True, f"{url} -> HTTP {res.status_code}", offered
 
     async def stream_completion(
@@ -133,14 +132,14 @@ class LlmClient:
         settings: dict[str, bool] | None = None,
         abort: asyncio.Event | None = None,
     ) -> AsyncIterator[str]:
-        """Leitet einen Chat-Completions-Request als SSE-Stream weiter.
+        """Forwards a chat-completions request as an SSE stream.
 
-        ``settings`` filtert nur den Request (``show_system_prompt``). Der Response-Stream
-        wird nie gefiltert: Anzeige-Einstellungen (``show_reasoning``/``show_tool_output``)
-        wirken clientseitig (visibility.js) und duerfen den Stream nicht ausduennen, sonst
-        landen Tool-Ergebnisse/Reasoning nicht in der DB und fehlen beim Wiedereinblenden.
-        ``abort`` wird gegen das Oeffnen der Response und jeden Chunk-Read geracet;
-        beim Abort wird die Upstream-Verbindung sofort geschlossen.
+        ``settings`` only filters the request (``show_system_prompt``). The response stream
+        is never filtered: display settings (``show_reasoning``/``show_tool_output``)
+        act client-side (visibility.js) and must not thin out the stream, otherwise
+        tool results/reasoning would not land in the DB and would be missing when shown again.
+        ``abort`` is raced against opening the response and every chunk read;
+        on abort the upstream connection is closed immediately.
         """
         flags = settings or {}
         payload = {
@@ -148,16 +147,16 @@ class LlmClient:
             "messages": filter_request_messages(payload.get("messages", []), flags.get("show_system_prompt", True)),
         }
         async with self._client_factory(timeout=self._timeout) as client:
-            # Erreichbarkeit des LLM-Servers ergibt sich aus dem POST selbst:
-            # ConnectError/TimeoutError propagieren und werden vom Aufrufer
-            # (MessageService) als System-Message persistiert.
+            # Reachability of the LLM server follows from the POST itself:
+            # ConnectError/TimeoutError propagate and are persisted by the caller
+            # (MessageService) as a system message.
             stream_cm = client.stream("POST", self.chat_completions_url, headers=self._headers(), json=payload)
             res, aborted = await race_abort(stream_cm.__aenter__(), abort)
             if aborted or res is None:
                 return
             try:
                 if res.status_code >= 400:
-                    # Upstream-Body lesen, aber nie an den Client reichen (Info-Leak bei internen Zielen)
+                    # Read the upstream body, but never pass it to the client (info leak on internal targets)
                     await res.aread()
                     detail = f"HTTP {res.status_code}"
                     if res.status_code == 422:
@@ -181,11 +180,11 @@ async def stream_completion(
     abort: asyncio.Event | None = None,
     read_timeout_s: float | None = None,
 ) -> AsyncIterator[str]:
-    """Module-level Huelle um ``LlmClient.stream_completion`` (Einstieg fuer MessageService).
+    """Module-level wrapper around ``LlmClient.stream_completion`` (entry point for MessageService).
 
-    ``read_timeout_s`` begrenzt die Zeit ohne Bytes vom Upstream (read=None = unbegrenzt,
-    bisheriges Verhalten): ein haengender Upstream-Read wirft dann httpx.ReadTimeout,
-    statt die Generierung ewig zu blockieren.
+    ``read_timeout_s`` bounds the time without bytes from the upstream (read=None = unlimited,
+    previous behavior): a hanging upstream read then raises httpx.ReadTimeout
+    instead of blocking the generation forever.
     """
     timeout = DEFAULT_TIMEOUT
     if read_timeout_s:

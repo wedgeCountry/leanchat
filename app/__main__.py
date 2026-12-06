@@ -1,4 +1,4 @@
-"""Startet den Server mit `python -m app` (Host/Port aus der .env)."""
+"""Starts the server with `python -m app` (host/port from the .env)."""
 
 import uvicorn
 

@@ -1,14 +1,14 @@
-// Reine Sichtbarkeitslogik der Bubbles anhand der User-Settings (unit-testbar).
+// Pure visibility logic of the bubbles based on the user settings (unit-testable).
 export function isBubbleVisible(m, s) {
-  // leere System-Prompt-Bubble nie anzeigen (Prompt leer => keine Bubble)
+  // never show an empty system prompt bubble (empty prompt => no bubble)
   if (m.role === "system" && (s.show_system_prompt === false || !(m.text || "").trim())) return false;
   if (m.type === "reasoning" && s.show_reasoning === false) return false;
   if ((m.type === "toolcall" || m.type === "toolresult") && s.show_tool_output === false) return false;
   return true;
 }
 
-// System-Message aus der Session, die textlich identisch mit dem Settings-Prompt ist:
-// wird nicht zusaetzlich gerendert, wenn die synthetische Prompt-Bubble oben schon steht
+// System message from the session that is textually identical to the settings prompt:
+// is not rendered additionally when the synthetic prompt bubble is already on top
 export function isDuplicateSystemPrompt(m, sysPrompt) {
   return m.role === "system" && !!sysPrompt.trim() && (m.text || "").trim() === sysPrompt.trim();
 }
@@ -17,8 +17,8 @@ export function isBubbleDeletable(s) {
   return s.bubbles_deletable !== false;
 }
 
-// Minimalismus: Bubble-Toolbar (Icon-Row im Head) ist ausgeblendet — auf Desktop
-// per Hover eingeblendet (CSS), auf Mobilgeraeten per Langdruck als Kontextmenue.
+// Minimalism: bubble toolbar (icon row in the head) is hidden — on desktop
+// shown on hover (CSS), on mobile devices via long press as context menu.
 export function isToolbarMinimal(s) {
   return s.bubbles_minimal === true;
 }
@@ -28,7 +28,7 @@ export function isBubbleCheckable(s) {
 }
 
 export function isBubbleContextToggleable(m, s) {
-  // Reasoning wird nie an das LLM gesendet -> dort keine Kontext-Checkbox
+  // Reasoning is never sent to the LLM -> no context checkbox there
   return m.type !== "reasoning" && isBubbleCheckable(s);
 }
 
@@ -36,8 +36,8 @@ export function isBubbleSpeaker(s) {
   return s.bubbles_speaker !== false;
 }
 
-// Speech-Controls (Mikrofon/Speaker) sichtbar? Modus "none" oder nicht
-// verfuegbarer Modus blendet das jeweilige Control aus (kind: "stt" | "tts").
+// Speech controls (microphone/speaker) visible? Mode "none" or an unavailable mode
+// hides the respective control (kind: "stt" | "tts").
 export function speechControlsVisible(mode, kind, speech) {
   if (mode === "none") return false;
   if (mode === "system") return kind === "stt" ? !!speech?.systemStt : !!speech?.systemTts;

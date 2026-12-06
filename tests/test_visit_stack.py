@@ -35,7 +35,7 @@ def test_store_push_top_drop():
     store.push("k", "/a")
     store.push("k", "/b")
     assert store.top("k") == "/b"
-    store.push("k", "/b")  # direkt aufeinanderfolgende Dublette wird nicht gepusht
+    store.push("k", "/b")  # directly consecutive duplicate is not pushed
     assert store.top("k") == "/b"
     store.drop("k")
     assert store.top("k") is None
@@ -103,8 +103,8 @@ def test_session_page_route_serves_spa_and_is_recorded(tmp_path):
 
 
 def test_session_page_route_serves_app_for_any_s_path(tmp_path):
-    # Refresh darf nie 404 liefern ("Detail not found"): auch ungueltige IDs laden
-    # die SPA, der Client faellt auf die gespeicherte aktive Session zurueck.
+    # Refresh must never return 404 ("Detail not found"): even invalid IDs load
+    # the SPA, the client falls back to the stored active session.
     c, app = _app_client(tmp_path)
     for path in ("/s/", "/s/unknown-id", "/s/a/b", "/s/42/"):
         res = c.get(path, headers=HTML)

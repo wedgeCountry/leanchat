@@ -1,7 +1,7 @@
-// ?embed=1: App als reines Chat-Panel (ohne Header/Side-Panel) rendern, z. B.
-// fuer die Einbettung in eine andere App per WebView/iframe. Das Ausblenden
-// passiert per CSS-Klasse auf <html>, damit das bestehende Event-Wiring in
-// main.js unveraendert bleibt.
+// ?embed=1: render the app as a pure chat panel (without header/side panel), e.g.
+// for embedding in another app via webview/iframe. The hiding
+// happens via a CSS class on <html> so that the existing event wiring in
+// main.js stays unchanged.
 export function isEmbedMode(search) {
   return new URLSearchParams(search).has("embed");
 }

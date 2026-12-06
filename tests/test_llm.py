@@ -1,4 +1,4 @@
-"""Unit-Tests fuer app/services/llm.py (Abort-Race) und app/services/sse.py (SseParser)."""
+"""Unit tests for app/services/llm.py (abort race) and app/services/sse.py (SseParser)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def test_race_abort_cancels_pending_awaitable_when_event_fires():
     result, aborted, elapsed = asyncio.run(main())
     assert aborted is True
     assert result is None
-    assert elapsed < 5  # nicht die vollen 30s warten
+    assert elapsed < 5  # do not wait the full 30s
 
 
 def test_race_abort_returns_result_when_event_not_set():
@@ -130,10 +130,10 @@ def test_llm_url_validator_rejects_credentials_in_url():
 
 
 def test_stream_completion_read_timeout_interrupts_stalled_upstream(stalled_sse_server):
-    """Ein haengender Upstream-Read (Verbindung offen, keine Bytes mehr) darf die
-    Generierung nicht ewig blockieren: mit read_timeout_s wirft der Read nach kurzer
-    Zeit httpx.ReadTimeout - der Aufrufer persistiert dann eine Fehlermeldung und
-    sendet done (statt dass der Stream ewig haengt und generating=1 bleibt)."""
+    """A hung upstream read (connection open, no more bytes) must not block the
+    generation forever: with read_timeout_s the read raises httpx.ReadTimeout after a
+    short time - the caller then persists an error message and sends done (instead of
+    the stream hanging forever with generating=1)."""
     import httpx
 
     from app.services.llm import stream_completion

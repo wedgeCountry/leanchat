@@ -1,1 +1,1 @@
-"""Serverseitige Fachlogik."""
+"""Server-side domain logic."""

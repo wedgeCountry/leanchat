@@ -1,4 +1,4 @@
-"""SSRF-Schutz fuer user-gesteuerte LLM-URLs (Settings + Chat), siehe AGENTS.md Regel 11."""
+"""SSRF protection for user-controlled LLM URLs (settings + chat), see AGENTS.md rule 11."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ import ipaddress
 import socket
 from urllib.parse import ParseResult, urlparse
 
-# CGNAT: ip.is_private ist hier False
+# CGNAT: ip.is_private is False here
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 
 class LlmUrlValidator:
-    """Validiert LLM-Base-URLs: nur http/https ohne Credentials; ohne
-    ``allow_private`` werden per DNS private/reservierte Ziel-IPs abgelehnt.
+    """Validates LLM base URLs: only http/https without credentials; without
+    ``allow_private``, private/reserved target IPs resolved via DNS are rejected.
 
-    Achtung: der DNS-Lookup in ``validate`` ist blockierend und gehoert in
-    async-Kontexten nach ``asyncio.to_thread``.
+    Attention: the DNS lookup in ``validate`` is blocking and belongs in
+    ``asyncio.to_thread`` in async contexts.
     """
 
     def __init__(self, allow_private: bool = False) -> None:
@@ -32,7 +32,7 @@ class LlmUrlValidator:
     def _parse(url: str) -> ParseResult:
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("Ungueltige LLM-Base-URL (nur http/https mit Host erlaubt)")
+            raise ValueError("invalid LLM base URL (only http/https with host allowed)")
         if parsed.username or parsed.password:
             raise ValueError("Credentials in der LLM-URL sind nicht erlaubt")
         try:

@@ -38,7 +38,7 @@ export const api = {
   del: (path) => request(path, { method: "DELETE" }),
 };
 
-// SSE-Stream der Service-Layer (Live-Chunks aus dem In-Memory-State des MessageService).
+// SSE stream of the service layer (live chunks from the in-memory state of the MessageService).
 export function openStream(path) {
   return new EventSource("/api" + path);
 }

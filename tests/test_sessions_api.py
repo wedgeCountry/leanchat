@@ -72,7 +72,7 @@ def test_message_on_missing_session_404(client, auth_headers):
 
 def test_sessions_listed_newest_first(client, auth_headers):
     first = _create_session(client, auth_headers, "Erste")
-    time.sleep(0.02)  # ts hat ms-Aufloesung
+    time.sleep(0.02)  # ts has ms resolution
     second = _create_session(client, auth_headers, "Zweite")
     listing = client.get("/api/sessions", headers=auth_headers).json()
     assert [x["id"] for x in listing] == [second["id"], first["id"]]
@@ -80,16 +80,16 @@ def test_sessions_listed_newest_first(client, auth_headers):
 
 def test_rename_validation_and_404(client, auth_headers):
     s = _create_session(client, auth_headers, "Projekt")
-    # Leerer oder reiner Whitespace-Name behaelt den alten Namen (kein 422, kein Leerstring)
+    # Empty or pure-whitespace name keeps the old name (no 422, no empty string)
     for empty in ("", "   "):
         res = client.patch(f"/api/sessions/{s['id']}", json={"name": empty}, headers=auth_headers)
         assert res.status_code == 200, res.text
         assert res.json()["name"] == "Projekt"
-    # Zu langer Name wird abgelehnt
+    # Too long name is rejected
     res = client.patch(f"/api/sessions/{s['id']}", json={"name": "x" * 121}, headers=auth_headers)
     assert res.status_code == 422
     assert client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()["name"] == "Projekt"
-    # Unbekannte Session -> 404
+    # Unknown session -> 404
     assert client.patch("/api/sessions/unknown", json={"name": "x"}, headers=auth_headers).status_code == 404
     assert client.delete("/api/sessions/unknown", headers=auth_headers).status_code == 404
 
@@ -153,12 +153,12 @@ def test_delete_messages_after(client, auth_headers):
     remaining = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()["messages"]
     assert [m["id"] for m in remaining] == [m1["id"]]
 
-    # Loeschen ab der letzten Nachricht ist ein No-Op
+    # Deleting after the last message is a no-op
     res = client.delete(f"/api/sessions/{s['id']}/messages/after/{m1['id']}", headers=auth_headers)
     assert res.status_code == 204
     assert len(client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()["messages"]) == 1
 
-    # Unbekannte Session / Nachricht -> 404
+    # Unknown session / message -> 404
     assert client.delete("/api/sessions/unknown/messages/after/1", headers=auth_headers).status_code == 404
     assert client.delete(f"/api/sessions/{s['id']}/messages/after/9999", headers=auth_headers).status_code == 404
 
@@ -167,7 +167,7 @@ def test_delete_messages_after_rejects_message_of_other_session(client, auth_hea
     s1 = _create_session(client, auth_headers, "Eins")
     s2 = _create_session(client, auth_headers, "Zwei")
     foreign = client.post(f"/api/sessions/{s2['id']}/messages", json={"role": "user", "text": "fremd"}, headers=auth_headers).json()
-    # Nachricht aus einer anderen Session darf nicht als Anker dienen
+    # Message from another session must not serve as anchor
     assert client.delete(f"/api/sessions/{s1['id']}/messages/after/{foreign['id']}", headers=auth_headers).status_code == 404
 
 
@@ -220,7 +220,7 @@ def test_session_settings_default_roundtrip_and_clear(client, auth_headers):
     res = client.get(f"/api/sessions/{s['id']}/settings", headers=auth_headers)
     assert res.status_code == 200
     assert res.json() == {"session_id": s["id"], "system_prompt": "", "model_id": ""}
-    # Session-Detail traegt die Settings mit (ein DB-Oeffnen, kein Extra-Request)
+    # Session detail carries the settings along (one DB open, no extra request)
     detail = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()
     assert detail["settings"] == {"session_id": s["id"], "system_prompt": "", "model_id": ""}
 
@@ -232,13 +232,13 @@ def test_session_settings_default_roundtrip_and_clear(client, auth_headers):
     detail = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()
     assert detail["settings"]["system_prompt"] == "Sei knapp."
 
-    # Leerer String loescht den Session-Prompt wieder
+    # Empty string clears the session prompt again
     client.put(f"/api/sessions/{s['id']}/settings", json={"system_prompt": ""}, headers=auth_headers)
     assert client.get(f"/api/sessions/{s['id']}/settings", headers=auth_headers).json()["system_prompt"] == ""
 
 
 def test_session_settings_model_id_roundtrip_and_validation(client, auth_headers):
-    """model_id (Session-Override des Standard-Tiles) rundet sich und wird validiert."""
+    """model_id (session override of the default tile) round-trips and is validated."""
     s = _create_session(client, auth_headers)
     res = client.post("/api/settings/models", json={"host": "192.168.1.10", "model": "gpt-x"}, headers=auth_headers)
     assert res.status_code == 201, res.text
@@ -251,7 +251,7 @@ def test_session_settings_model_id_roundtrip_and_validation(client, auth_headers
     detail = client.get(f"/api/sessions/{s['id']}", headers=auth_headers).json()
     assert detail["settings"]["model_id"] == str(mid)
 
-    # unbekanntes/nicht-numerisches Tile -> 422, leerer String loescht (Zurueck auf Standard)
+    # unknown/non-numeric tile -> 422, empty string clears (back to default)
     assert client.put(f"/api/sessions/{s['id']}/settings", json={"model_id": "999"}, headers=auth_headers).status_code == 422
     assert client.put(f"/api/sessions/{s['id']}/settings", json={"model_id": "abc"}, headers=auth_headers).status_code == 422
     client.put(f"/api/sessions/{s['id']}/settings", json={"model_id": ""}, headers=auth_headers)
@@ -320,10 +320,10 @@ def test_get_single_message_and_404s(client, auth_headers):
 
     res = client.get(f"/api/sessions/{s['id']}/messages/{m['id']}", headers=auth_headers)
     assert res.status_code == 200 and res.json()["text"] == "Hallo Welt"
-    # Message anderer Session / unbekannter id -> 404
+    # Message of another session / unknown id -> 404
     assert client.get(f"/api/sessions/{s2['id']}/messages/{m['id']}", headers=auth_headers).status_code == 404
     assert client.get(f"/api/sessions/{s['id']}/messages/9999", headers=auth_headers).status_code == 404
-    # ohne laufende Generierung -> 404
+    # without laufende Generation -> 404
     assert client.get(f"/api/sessions/{s['id']}/messages/generating", headers=auth_headers).status_code == 404
-    # unbekannte Session -> 404
+    # unknown session -> 404
     assert client.get("/api/sessions/unknown/manifest", headers=auth_headers).status_code == 404

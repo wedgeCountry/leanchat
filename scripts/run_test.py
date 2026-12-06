@@ -157,8 +157,8 @@ def main() -> None:
         )
     except KeyboardInterrupt:
         print("\nShutting down...", flush=True)
-    # Datenverzeichnis wird bewusst nicht aufgeraeumt: data-test/ (Default) und
-    # mockdata/ bleiben erhalten, damit Daten zwischen Testlaeufen persistieren.
+    # The data directory is deliberately not cleaned up: data-test/ (default) and
+    # mockdata/ are kept so data persists between test runs.
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ test("updateSpeechStatus: Radio-Auswahl wirkt sofort auf micBtn/Speaker (Firefox
       return true;
     },
   };
-  // Voice-Companion laeuft (server stt+tts ok)
+  // Voice companion running (server stt+tts ok)
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ available: true, stt: true, tts: true }) });
   try {
     state.settings.speech_mode = "server";
@@ -37,7 +37,7 @@ test("updateSpeechStatus: Radio-Auswahl wirkt sofort auf micBtn/Speaker (Firefox
     assert.equal(controlsVisible("stt"), true);
     assert.equal(controlsVisible("tts"), true);
 
-    // Nutzer waehlt im Settings-Overlay "System-API" (Radio-Wechsel, noch nicht gespeichert)
+    // User selects "System API" in the settings overlay (radio switch, not saved yet)
     radios.find((r) => r.value === "server").checked = false;
     radios.find((r) => r.value === "system").checked = true;
     await updateSpeechStatus();

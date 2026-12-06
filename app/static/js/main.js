@@ -33,7 +33,7 @@ async function refreshChat() {
     state.messagesSid = null;
     state.sessionSettings = {};
   } else if (state.messagesSid !== s.id) {
-    // Session-Detail nur bei Session-Wechsel laden; Mutationen pflegt der Client lokal (chat.js)
+    // Load session detail only on session switch; the client maintains mutations locally (chat.js)
     state.messagesSid = s.id;
     state.messages = [];
     try {
@@ -80,18 +80,18 @@ async function bootstrap() {
     }
   } catch {}
   await loadSessions();
-  // serverseitig laufende Generierung (z. B. nach Reload) -> Abbrechen-Button statt Senden
+  // server-side running generation (e.g. after reload) -> abort button instead of send
   setStreamingUI(!!activeSession()?.generating);
   if (state.sessions.length === 0) await newSession(true);
-  // View aus dem URL-Pfad wiederherstellen (z. B. nach 303-Redirect vom
-  // Visit-Stack auf /s/<id>) und als aktuellen History-Eintrag setzen
+  // restore view from the URL path (e.g. after a 303 redirect from the
+  // visit stack to /s/<id>) and set it as the current history entry
   const pathId = sessionIdFromPath(location.pathname);
   if (pathId && state.sessions.some((s) => s.id === pathId)) setActiveId(pathId);
   replaceView();
   setSideHidden(true);
   renderAll();
-  // Falls serverseitig noch eine Generierung laeuft (z.B. nach App-Neustart
-  // oder Wechsel aus einer anderen App): sofort synchronisieren und polln.
+  // If a generation is still running server-side (e.g. after an app restart
+  // or switch from another app): synchronize and poll immediately.
   await pollOnce();
 }
 
@@ -117,9 +117,9 @@ function initEvents() {
   };
   $("abortBtnSide").onclick = abortStream;
   $("sendBtn").onclick = () => send();
-  // Send-Tap auf dem Smartphone darf die Tastatur nicht schliessen: der Focus-Wechsel auf
-  // den Button (Default-Aktion des mousedown) wird unterdrueckt, der Input bleibt fokussiert
-  // und die Tastatur offen - click feuert trotzdem. Nur auf Touch-Geraeten, per Setting
+  // Send tap on the smartphone must not close the keyboard: the focus change to
+  // the button (default action of mousedown) is suppressed, the input stays focused
+  // and the keyboard stays open - click still fires. Only on touch devices, via setting
   // (keep_keyboard_open) abschaltbar.
   $("sendBtn").addEventListener("mousedown", (e) => {
     if (isMobileInput() && state.settings.keep_keyboard_open !== false) e.preventDefault();
@@ -169,28 +169,28 @@ function initEvents() {
   }
 
   $("micBtn").onclick = () => onMicClick(input);
-  // Minimalismus: Tap auf eine Bubble -> Kontextmenue mit den Toolbar-Aktionen
-  // (Langdruck/contextmenu bleibt nativ, siehe initBubbleMenu)
+  // Minimalism: tap on a bubble -> context menu with the toolbar actions
+  // (long press/contextmenu stays native, see initBubbleMenu)
   initBubbleMenu();
   initBubbleSelectAll();
   initEditOverlay();
 
   document.addEventListener("leanchat:changed", renderAll);
-  // Speech-Verfuegbarkeit hat sich geaendert: Mikrofon-/Speaker-Symbole sofort aus-/einblenden
+  // Speech availability changed: show/hide microphone/speaker icons immediately
   document.addEventListener("leanchat:speech-availability", () => {
     applyComposerButtons();
     syncAllBubbleTts();
   });
   document.addEventListener("leanchat:session-selected", () => {
-    // Panel nur per Klasse schliessen (kein history.back(): das wuerde mit dem
-    // pushView() unten racen und die URL zuruecksetzen), dann View pushen.
+    // Close the panel only via class (no history.back(): that would race with the
+    // pushView() below and reset the URL), then push the view.
     if (isMobileInput()) setSideHidden(true, false);
     pushView();
     pollOnce(); // offene Session evtl. generierend -> SSE + Poll (re)starten
   });
   initViewHistory();
-  // Zurueck aus dem Hintergrund: Server-Stand sofort abrufen, damit eine
-  // laufende Generierung (Progress-Bar, neue Bubbles) direkt sichtbar ist.
+  // Back from the background: fetch the server state immediately so that a
+  // running generation (progress bar, new bubbles) is directly visible.
   const resync = () => {
     pollOnce();
     refreshSpeechAvailability(); // Voice-Companion evtl. inzwischen weg -> Symbole ausblenden

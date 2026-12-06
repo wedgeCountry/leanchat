@@ -1,10 +1,10 @@
-"""Integrations-Tests ueber mehrere Endpunkte hinweg (TestClient + echte App).
+"""Integration tests across multiple endpoints (TestClient + real app).
 
-- Gleichzeitige Generierungen zweier Sessions duerfen sich nicht beeinflussen
-  (pro-Session generating-Flag / Abort-Key).
-- Settings und Sessions muessen einen App-Neustart (neue App-Instanz auf
-  demselben Datenverzeichnis) ueberleben.
-- Abbruch ueber die API behaelt die gestreamte Teilausgabe (End-to-End).
+- Concurrent generations of two sessions must not affect each other
+  (per-session generating flag / abort key).
+- Settings and sessions must survive an app restart (new app instance on
+  the same data directory).
+- Abort via the API keeps the streamed partial output (end-to-end).
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _wait_generating(client, headers, sid: str, timeout: float = 5.0) -> dict:
 
 
 def test_concurrent_generations_of_two_sessions_are_independent(client, auth_headers, monkeypatch):
-    """Regression: generating-Flag und Abort-Key sind pro Session scoped."""
+    """Regression: generating flag and abort key are scoped per session."""
     gates = {}
 
     async def fake_generate(self, user, sid, state, active, *args, **kwargs):
@@ -62,10 +62,10 @@ def test_concurrent_generations_of_two_sessions_are_independent(client, auth_hea
     sid_b = _new_session(client, auth_headers, "B")
 
     assert _start_chat(client, auth_headers, sid_a).status_code == 202
-    # zweite Session darf trotz laufender erster Generierung sofort starten (kein globales 409)
+    # second session may start immediately despite the first generation still running (no global 409)
     assert _start_chat(client, auth_headers, sid_b).status_code == 202
 
-    # Beide Sessions sind unabhaengig als "generating" markiert
+    # Both sessions are marked "generating" independently
     deadline = time.time() + 5
     while time.time() < deadline:
         gen_a = client.get(f"/api/sessions/{sid_a}", headers=auth_headers).json()["generating"]
@@ -82,7 +82,7 @@ def test_concurrent_generations_of_two_sessions_are_independent(client, auth_hea
 
 
 def test_settings_and_sessions_survive_app_restart(config):
-    """Neue App-Instanz auf demselben Datenverzeichnis sieht alte Daten."""
+    """New app instance on the same data directory sees old data."""
     app1 = create_app(config=config)
     client1 = TestClient(app1)
     res = client1.post(
@@ -122,12 +122,12 @@ def test_settings_and_sessions_survive_app_restart(config):
 
 
 def test_abort_via_api_discards_inflight_block_end_to_end(client, app, auth_headers, monkeypatch):
-    """End-to-end: POST /api/chat/abort mitten im Stream - der abgeschlossene Block bleibt
-    persistiert, der offene (in-flight) Block wird verworfen (nicht in der Session)."""
+    """End-to-end: POST /API/chat/abort mid-stream - the completed block remains
+    persisted, the open (in-flight) block is discarded (not in the session)."""
 
     async def fake_stream(*args, **kwargs):
         yield 'data: {"choices":[{"delta":{"reasoning_content":"denke"}}]}\n\n'
-        yield 'data: {"choices":[{"delta":{"content":"Teil "}}]}\n\n'  # schliesst reasoning-Block
+        yield 'data: {"choices":[{"delta":{"content":"Teil "}}]}\n\n'  # closes reasoning-Block
         for _ in range(500):
             if any(st.generation is not None and st.generation.is_set() for st in app.state.message_service._sessions.values()):
                 break
@@ -153,5 +153,5 @@ def test_abort_via_api_discards_inflight_block_end_to_end(client, app, auth_head
 
     detail = _wait_generating(client, auth_headers, sid)
     texts = [m["text"] for m in detail["messages"] if m["role"] == "assistant"]
-    assert texts == ["denke"]  # nur der abgeschlossene Block; "Teil "/"VERWORFEN" verworfen
+    assert texts == ["denke"]  # only the completed block; "Part "/"DISCARDED" discarded
     assert not any(m["role"] == "system" for m in detail["messages"])

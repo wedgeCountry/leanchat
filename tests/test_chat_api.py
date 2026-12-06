@@ -65,7 +65,7 @@ def _post_user_message(client, auth_headers, sid: str, text="Hi") -> None:
 
 
 def _start_chat(client, auth_headers, sid: str, messages=None) -> httpx.Response:
-    # Modell/Verbindung kommen serverseitig aus dem gewaehlten llm_models-Tile
+    # model/connection come server-side from the selected llm_models tile
     return client.post(
         "/api/chat",
         json={
@@ -84,7 +84,7 @@ def _create_model(client, auth_headers, **fields) -> dict:
 
 
 def _wait_generation(client, auth_headers, sid: str, timeout: float = 10.0) -> dict:
-    """Pollt die Session, bis die serverseitige Generierung fertig ist."""
+    """Polls the session until the server-side generation is done."""
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
@@ -117,7 +117,7 @@ def test_chat_starts_background_generation_and_persists(client, auth_headers, mo
     assert ("assistant", "reasoning", "denke") in texts
     assert ("assistant", "message", "Hallo Welt") in texts
     assert ("assistant", "toolcall", "f({})") in texts
-    # Reasoning wurde vor der Antwort persistiert (id-Reihenfolge)
+    # reasoning was persisted before the answer (id order)
     ids = {m["type"]: m["id"] for m in detail["messages"] if m["role"] == "assistant"}
     assert ids["reasoning"] < ids["message"]
 
@@ -148,7 +148,7 @@ def test_chat_marks_session_generating_while_running(client, auth_headers, monke
     assert s["generating"] is True
     assert client.get("/api/sessions", headers=auth_headers).json()[0]["generating"] is True
 
-    # zweite Generierung fuer dieselbe Session wird abgelehnt
+    # a second generation for the same session is rejected
     res = _start_chat(client, auth_headers, sid)
     assert res.status_code == 409
 
@@ -198,9 +198,9 @@ def test_chat_abort_unknown_session_404(client, auth_headers):
 
 
 def test_chat_abort_clears_stale_generating_flag(client, app, auth_headers, monkeypatch):
-    """Verwaistes generating=1 ohne laufende Task (z. B. Server-Neustart mitten in der
-    Generierung): Abort setzt das Flag auf 0, sonst pollt der Client endlos. Der verworfene
-    Abort-Request darf eine spaetere Generierung derselben Session nicht sofort abbrechen."""
+    """Stale generating=1 without a running task (e.g. server restart mid-generation):
+    abort resets the flag to 0, otherwise the client polls forever. The discarded abort
+    request must not abort a later generation of the same session immediately."""
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid)
     user = single_user_identity("test-secret")
@@ -213,7 +213,7 @@ def test_chat_abort_clears_stale_generating_flag(client, app, auth_headers, monk
     assert client.get(f"/api/sessions/{sid}", headers=auth_headers).json()["generating"] is False
     assert app.state.message_service._abort_requested == set()
 
-    # neue Generierung derselben Session laeuft normal durch (kein verwaister Abort-Request)
+    # new generation of the same session runs normally (no orphaned abort request)
     _mock_llm(monkeypatch)
     assert _start_chat(client, auth_headers, sid).status_code == 202
     detail = _wait_generation(client, auth_headers, sid)
@@ -221,9 +221,9 @@ def test_chat_abort_clears_stale_generating_flag(client, app, auth_headers, monk
 
 
 def test_chat_heals_stale_generating_flag_instead_of_409(client, app, auth_headers, monkeypatch):
-    """Verwaistes generating=1 ohne laufende Task (z. B. Server-Neustart mitten in der
-    Generierung): der naechste POST /api/chat heilt das Flag im Service (unter dem
-    Session-Lock) und startet normal - statt dauerhaft 409 zu liefern."""
+    """Stale generating=1 without a running task (e.g. server restart mid-generation):
+    the next POST /api/chat heals the flag in the service (under the session lock) and
+    starts normally - instead of returning 409 forever."""
     seen = _mock_llm(monkeypatch)
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid)
@@ -248,16 +248,16 @@ def test_chat_abort_without_generating_keeps_flag_zero(client, auth_headers):
 
 
 def test_chat_abort_cancels_stalled_upstream_stream(client, app, auth_headers, monkeypatch):
-    """Abort muss auch wirken, wenn das LLM (noch) keine Chunks liefert: der haengende
-    Upstream-Read wird gecancelt. Bereits abgeschlossene Bloecke bleiben persistiert,
-    der offene (in-flight) Block wird verworfen."""
+    """Abort must also work when the LLM (still) delivers no chunks: the hung upstream
+    read is cancelled. Already completed blocks stay persisted, the open (in-flight)
+    block is discarded."""
     pause_s = 30.0
 
     async def handler(request: httpx.Request) -> httpx.Response:
         async def body():
             yield b'data: {"choices":[{"delta":{"reasoning_content":"denke"}}]}\n\n'
-            yield b'data: {"choices":[{"delta":{"content":"Teil A "}}]}\n\n'  # schliesst reasoning-Block
-            await asyncio.sleep(pause_s)  # haengender Read: message-Block bleibt offen
+            yield b'data: {"choices":[{"delta":{"content":"Teil A "}}]}\n\n'  # closes the reasoning block
+            await asyncio.sleep(pause_s)  # hanging read: message block stays open
             yield b'data: {"choices":[{"delta":{"content":"Teil B"}}]}\n\n'
             yield b"data: [DONE]\n\n"
 
@@ -272,7 +272,7 @@ def test_chat_abort_cancels_stalled_upstream_stream(client, app, auth_headers, m
     _post_user_message(client, auth_headers, sid, "langsam")
     assert _start_chat(client, auth_headers, sid).status_code == 202
 
-    # warten, bis der reasoning-Block abgeschlossen und persistiert ist (message-Block offen)
+    # wait until the reasoning block is completed and persisted (message block open)
     deadline = time.time() + 5
     while time.time() < deadline:
         detail = client.get(f"/api/sessions/{sid}", headers=auth_headers).json()
@@ -287,9 +287,9 @@ def test_chat_abort_cancels_stalled_upstream_stream(client, app, auth_headers, m
     res = client.post("/api/chat/abort", json={"session_id": sid}, headers=auth_headers)
     assert res.status_code == 200
     detail = _wait_generation(client, auth_headers, sid, timeout=5)
-    assert time.time() - t0 < pause_s  # Abort wirkt sofort, nicht erst nach der Pause
+    assert time.time() - t0 < pause_s  # abort takes effect immediately, not only after the pause
     texts = [m["text"] for m in detail["messages"]]
-    assert "denke" in texts  # abgeschlossener Block bleibt erhalten
+    assert "denke" in texts  # completed block is kept
     assert not any("Teil A" in t or "Teil B" in t for t in texts)  # in-flight Block verworfen
     assert not any(m["role"] == "system" for m in detail["messages"]), "Abbruch darf keine Fehlermeldung erzeugen"
     svc = app.state.message_service
@@ -298,9 +298,9 @@ def test_chat_abort_cancels_stalled_upstream_stream(client, app, auth_headers, m
 
 
 def test_display_settings_do_not_strip_messages_from_persistence(client, auth_headers, monkeypatch):
-    """Anzeige-Settings (show_reasoning/show_tool_output = aus) duerfen den LLM-Stream nicht
-    serverseitig ausduennen: Reasoning/Toolcall/Toolresult werden trotzdem persistiert und
-    liegen danach in GET /api/sessions/{id} - sonst fehlen sie beim Wiedereinblenden."""
+    """Display settings (show_reasoning/show_tool_output = off) must not thin out the LLM
+    stream server-side: reasoning/toolcall/toolresult are still persisted and afterwards
+    present in GET /api/sessions/{id} - otherwise they are missing when re-enabled."""
     _mock_llm(monkeypatch, SSE_BODY_TOOLS)
     client.put(
         "/api/settings",
@@ -318,9 +318,9 @@ def test_display_settings_do_not_strip_messages_from_persistence(client, auth_he
 
 
 def test_tool_results_persisted_in_db_even_when_tool_output_hidden(client, app, auth_headers, monkeypatch):
-    """Regression: 'Tool-Ausgabe anzeigen' abwaehlen -> Tool-Ergebnisse MUESSEN trotzdem in der
-    per-user DB landen; nach erneutem Einschalten erscheinen sie wieder (GET /api/sessions/{id}
-    und der naechste LLM-Request lesen sie aus der DB)."""
+    """Regression: deselecting 'show tool output' -> tool results MUST still land in the
+    per-user DB; after re-enabling they reappear (GET /api/sessions/{id} and the next LLM
+    request read them from the DB)."""
     seen = _mock_llm(monkeypatch, SSE_BODY_TOOLS)
     client.put("/api/settings", json={"show_tool_output": False}, headers=auth_headers)
     sid = _new_session(client, auth_headers)
@@ -328,12 +328,12 @@ def test_tool_results_persisted_in_db_even_when_tool_output_hidden(client, app, 
     assert _start_chat(client, auth_headers, sid).status_code == 202
     detail = _wait_generation(client, auth_headers, sid)
 
-    # oeffentliche API (Quelle der Wahrheit = persistierter Stand): Toolcall + Toolresult vorhanden
+    # public API (source of truth = persisted state): toolcall + toolresult present
     types = {(m["role"], m["type"]): m["text"] for m in detail["messages"]}
     assert types[("assistant", "toolcall")] == "f({})"
     assert types[("assistant", "toolresult")] == "f: 42 Grad"
 
-    # direkt in der per-user DB: eigene toolresult-Zeile mit dem Ergebnis-Text
+    # directly in the per-user DB: own toolresult row with the result text
     user = single_user_identity(app.state.config.secret)
     with app.state.db.user_db(user) as con:
         rows = dbq.q_get_messages(con, sid)
@@ -341,13 +341,13 @@ def test_tool_results_persisted_in_db_even_when_tool_output_hidden(client, app, 
     assert db_types[("assistant", "toolcall")] == "f({})"
     assert db_types[("assistant", "toolresult")] == "f: 42 Grad"
 
-    # Einstellung zurueck auf 'anzeigen' -> Daten stehen dem Client weiterhin zur Verfuegung
+    # setting back to 'show' -> the data stays available to the client
     res = client.put("/api/settings", json={"show_tool_output": True}, headers=auth_headers)
     assert res.status_code == 200, res.text
     detail = client.get(f"/api/sessions/{sid}", headers=auth_headers).json()
     assert ("assistant", "toolresult") in [(m["role"], m["type"]) for m in detail["messages"]]
 
-    # naechster LLM-Request wird serverseitig aus der DB gebaut: gepaartes tool-Message inkl. Ergebnis
+    # next LLM request is built server-side from the DB: paired tool message incl. result
     assert _start_chat(client, auth_headers, sid).status_code == 202
     _wait_generation(client, auth_headers, sid)
     tool_msgs = [m for m in seen["body"]["messages"] if m.get("role") == "tool"]
@@ -356,11 +356,11 @@ def test_tool_results_persisted_in_db_even_when_tool_output_hidden(client, app, 
 
 
 def test_context_compile_sends_only_selected_messages_even_when_tool_output_hidden(client, auth_headers, monkeypatch):
-    """Beim Kompilieren des LLM-Kontexts zaehlt AUSSCHLIESSLICH die Auswahl (in_context), nie
-    die Anzeige: Tool-Ergebnisse, die bei show_tool_output=false persistiert wurden, landen
-    standardmaessig (in_context=true) im Request; erst das Abwaehlen per Kontext-Checkbox
-    (PATCH in_context=false) haelt das Tool-Paar aus dem naechsten Request, waehrend alle
-    uebrigen selektierten Nachrichten weiterhin anhaengen."""
+    """When compiling the LLM context, ONLY the selection (in_context) counts, never the
+    display: tool results persisted with show_tool_output=false are sent by default
+    (in_context=true); only deselecting via the context checkbox (PATCH in_context=false)
+    keeps the tool pair out of the next request, while all other selected messages are
+    still included."""
     seen = _mock_llm(monkeypatch, SSE_BODY_TOOLS)
     client.put("/api/settings", json={"show_tool_output": False}, headers=auth_headers)
     sid = _new_session(client, auth_headers)
@@ -370,7 +370,7 @@ def test_context_compile_sends_only_selected_messages_even_when_tool_output_hidd
     by_type = {(m["role"], m["type"]): m for m in detail["messages"]}
     tr_id = by_type[("assistant", "toolresult")]["id"]
 
-    # noch selektiert (Default) -> Tool-Paar im naechsten Request trotz abgewaehlter Anzeige
+    # still selected (default) -> tool pair in the next request despite deselected display
     _post_user_message(client, auth_headers, sid, "Und morgen?")
     assert _start_chat(client, auth_headers, sid).status_code == 202
     _wait_generation(client, auth_headers, sid)
@@ -378,8 +378,8 @@ def test_context_compile_sends_only_selected_messages_even_when_tool_output_hidd
     assert any(m.get("role") == "tool" and "42 Grad" in (m.get("content") or "") for m in msgs)
     assert any(m.get("tool_calls") for m in msgs)
 
-    # alle Toolresults abwaehlen -> naechster Request enthaelt weder tool-Message noch
-    # tool_calls (orphan tool waere ungueltig), die uebrigen selektierten Nachrichten aber schon
+    # deselect all tool results -> next request contains neither tool message nor
+    # tool_calls (an orphan tool would be invalid), but the other selected messages yes
     detail = client.get(f"/api/sessions/{sid}", headers=auth_headers).json()
     tr_ids = [m["id"] for m in detail["messages"] if m["type"] == "toolresult"]
     assert tr_ids and tr_id in tr_ids
@@ -419,9 +419,9 @@ def test_chat_filters_system_prompt_from_request_server_side(client, auth_header
 
 
 def test_chat_uses_default_model_tile_and_key(client, auth_headers, monkeypatch):
-    """Ohne Session-Override gewinnt das Standard-Tile (default_model_id) inkl. api_key."""
+    """Without a session override, the default tile (default_model_id) wins incl. api_key."""
     seen = _mock_llm(monkeypatch)
-    # ohne host/port gewinnt die gespeicherte base des Tiles
+    # without host/port the stored base of the tile wins
     _create_model(client, auth_headers, host="", port="", base="http://per-user.test/v1", api_key="sk-user", model="tile-model")
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid)
@@ -433,7 +433,7 @@ def test_chat_uses_default_model_tile_and_key(client, auth_headers, monkeypatch)
 
 
 def test_chat_session_model_overrides_default(client, auth_headers, monkeypatch):
-    """Session-model_id gewinnt gegen default_model_id (resolve_llm_connection)."""
+    """Session model_id wins over default_model_id (resolve_llm_connection)."""
     seen = _mock_llm(monkeypatch)
     default_tile = _create_model(client, auth_headers, host="default.test", model="default-model")
     session_tile = _create_model(client, auth_headers, host="session.test", model="session-model", api_key="sk-session")
@@ -448,12 +448,12 @@ def test_chat_session_model_overrides_default(client, auth_headers, monkeypatch)
     assert seen["url"] == "http://session.test:8000/v1/chat/completions"
     assert seen["auth"] == "Bearer sk-session"
     assert seen["body"]["model"] == "session-model"
-    # default_model_id bleibt unberuehrt
+    # default_model_id remains untouched
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == str(default_tile["id"])
 
 
 def test_chat_dangling_session_model_falls_back_to_default(client, auth_headers, monkeypatch):
-    """Zeigt session model_id auf ein inzwischen geloeschtes Tile, gewinnt default_model_id."""
+    """If session model_id points to a deleted tile in the meantime, default_model_id wins."""
     seen = _mock_llm(monkeypatch)
     default_tile = _create_model(client, auth_headers, host="default.test", model="default-model")
     gone_tile = _create_model(client, auth_headers, host="gone.test", model="gone-model")
@@ -486,13 +486,13 @@ def test_chat_upstream_error_persisted_as_system_message(client, auth_headers, m
     detail = _wait_generation(client, auth_headers, sid)
     errors = [m["text"] for m in detail["messages"] if m["role"] == "system"]
     assert any("HTTP 500" in e for e in errors)
-    # Upstream-Response-Body darf nicht an den Client geleakt werden
+    # the upstream response body must not leak to the client
     assert all("boom" not in e for e in errors)
 
 
 def test_chat_upstream_422_persisted_with_hint_and_without_body_leak(client, auth_headers, monkeypatch):
-    """422 vom LLM (z. B. zu großer Request-Body): persistierter Fehler mit Hinweis auf die
-    Kontext-Checkbox; der Upstream-Body darf nicht durchgereicht werden."""
+    """422 from the LLM (e.g. request body too large): persisted error with a hint about the
+    context checkbox; the upstream body must not be passed through."""
     def handler(request):
         return httpx.Response(422, content=b'{"detail":[{"loc":["body","messages"],"msg":"internal-secret-canary"}]}')
 
@@ -511,8 +511,8 @@ def test_chat_upstream_422_persisted_with_hint_and_without_body_leak(client, aut
 
 
 def test_context_checkbox_on_toolcall_excludes_tool_pair_from_llm_request(client, auth_headers, monkeypatch):
-    """Kontext-Checkbox auch auf Tool-Call-/Tool-Result-Bubbles: abwaehlen des Tool-Calls
-    spart das Paar aus dem naechsten LLM-Request aus (kein ungueltiges orphan tool)."""
+    """Context checkbox also on tool-call/tool-result bubbles: deselecting the tool call
+    omits the pair from the next LLM request (no invalid orphan tool)."""
     seen = _mock_llm(monkeypatch)
     sid = _new_session(client, auth_headers)
     _post_user_message(client, auth_headers, sid, "Wetter in Berlin?")
@@ -593,7 +593,7 @@ def test_chat_system_prompt_filtered_when_disabled(client, auth_headers, monkeyp
 
 
 def test_chat_session_system_prompt_overrides_global(client, auth_headers, monkeypatch):
-    """Nicht-leerer Session-Prompt gewinnt gegen den globalen Settings-Prompt (resolve_system_prompt)."""
+    """A non-empty session prompt wins over the global settings prompt (resolve_system_prompt)."""
     seen = _mock_llm(monkeypatch)
     client.put("/api/settings", json={"system_prompt": "Globaler Prompt."}, headers=auth_headers)
     sid = _new_session(client, auth_headers)
@@ -608,7 +608,7 @@ def test_chat_session_system_prompt_overrides_global(client, auth_headers, monke
 
 
 def test_chat_blank_session_prompt_falls_back_to_global(client, auth_headers, monkeypatch):
-    """Leer/Whitespace-only Session-Prompt: der globale Settings-Prompt wird gesendet."""
+    """Empty/whitespace-only session prompt: the global settings prompt is sent."""
     seen = _mock_llm(monkeypatch)
     client.put("/api/settings", json={"system_prompt": "Globaler Prompt."}, headers=auth_headers)
     sid = _new_session(client, auth_headers)
@@ -630,7 +630,7 @@ def test_chat_no_session_prompt_uses_global(client, auth_headers, monkeypatch):
 
 
 def test_chat_uses_host_port_computed_base_url(client, auth_headers, monkeypatch):
-    """Regression: host/port des Tiles bestimmen die Chat-URL (single source of truth)."""
+    """Regression: host/port of the tile determine the chat URL (single source of truth)."""
     seen = _mock_llm(monkeypatch)
     _create_model(client, auth_headers, host="192.168.1.10", port="8000")
     sid = _new_session(client, auth_headers)
@@ -657,8 +657,8 @@ def _parse_sse_events(body: str) -> list[dict]:
 
 
 def test_chat_stream_sse_emits_state_events_and_done(client, auth_headers, monkeypatch):
-    """GET /api/chat/stream/{sid}: versionierte state-Events aus dem In-Memory-State
-    des MessageService (state mit seq + messages inkl. Live-Messages -> done)."""
+    """GET /api/chat/stream/{sid}: versioned state events from the in-memory state of the
+    MessageService (state with seq + messages incl. live messages -> done)."""
     from app.domain import Message
 
     async def fake_generate(self, user, sid, state, active, *args, **kwargs):
@@ -703,8 +703,8 @@ def test_chat_stream_unknown_session_404(client, auth_headers):
 
 
 def test_chat_stream_publishes_each_chunk_progressively_before_done(client, auth_headers, monkeypatch):
-    """Streaming-Nachweis serverseitig: jeder LLM-Chunk erzeugt ein eigenes state-Event
-    (wachsender Text) — bevor das finale done-Event kommt."""
+    """Server-side streaming proof: every LLM chunk produces its own state event (growing
+    text) — before the final done event arrives."""
     from app.domain import Message
 
     async def fake_generate(self, user, sid, state, active, *args, **kwargs):
@@ -728,7 +728,7 @@ def test_chat_stream_publishes_each_chunk_progressively_before_done(client, auth
     events = _parse_sse_events(body)
     assert events[-1]["type"] == "done", "Stream endet mit done"
     state_events = [e for e in events if e["type"] == "state"]
-    # Live-Message (id=None) wuchs in jedem Event um genau einen Chunk
+    # Live message (id=None) grew by exactly one chunk in each event
     live_texts = [
         m["text"] for e in state_events for m in e["messages"] if m["id"] is None and m["role"] == "assistant"
     ]
@@ -738,10 +738,9 @@ def test_chat_stream_publishes_each_chunk_progressively_before_done(client, auth
 
 
 def test_chat_stream_sends_heartbeat_ping_while_upstream_stalls(client, app, auth_headers, monkeypatch):
-    """Heartbeat Ende-zu-Ende ueber den Router: stalled die Upstream-Generierung nach
-    einem Chunk (kein weiterer Read), muss der SSE-Stream trotzdem ping-Events senden,
-    bevor done kommt - sonst verliert ein idle-Timeoutter Proxy die Verbindung mitten
-    in der Generierung."""
+    """Heartbeat end-to-end via the router: if the upstream generation stalls after one
+    chunk (no further read), the SSE stream must still send ping events before done -
+    otherwise an idle-timeout proxy loses the connection mid-generation."""
     app.state.message_service._sse_heartbeat_s = 0.05
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -774,10 +773,10 @@ def test_chat_stream_sends_heartbeat_ping_while_upstream_stalls(client, app, aut
 
 
 def test_chat_stalled_upstream_read_timeout_ends_generation_with_error(client, app, auth_headers, stalled_sse_server):
-    """Ende-zu-Ende: stalled der LLM-Upstream mitten im Stream (keine Bytes mehr, aber
-    Verbindung offen), muss der Read-Timeout die Generierung beenden (Fehler-System-
-    Message persistiert, generating=0, SSE endet mit done) statt ewig zu haengen -
-    sonst stoppen die Bubbles mitten in der Generierung und erst Abort/Refresh hilft."""
+    """End-to-end: if the LLM upstream stalls mid-stream (no more bytes, but connection
+    open), the read timeout must end the generation (error system message persisted,
+    generating=0, SSE ends with done) instead of hanging forever - otherwise the bubbles
+    stop mid-generation and only abort/refresh helps."""
     app.state.config.default_llm_host = "127.0.0.1"
     app.state.config.default_llm_port = str(stalled_sse_server)
     app.state.config.llm_read_timeout_s = 0.2

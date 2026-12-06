@@ -25,19 +25,19 @@ export async function refreshSpeechAvailability() {
   const s = await voiceStatus();
   state.speech.serverStt = !!s.stt;
   state.speech.serverTts = !!s.tts;
-  // UI (Mikrofon-/Speaker-Buttons) sofort nachziehen, nicht erst beim naechsten Render
+  // re-apply to the UI (microphone/speaker buttons) immediately, not only on the next render
   if (typeof document !== "undefined")
     document.dispatchEvent(new CustomEvent("leanchat:speech-availability"));
   return state.speech;
 }
 
-// Verfuegbarkeit kommt nur aus speechControlsVisible (visibility.js)
+// Availability comes only from speechControlsVisible (visibility.js)
 function modeAvailableFor(mode, kind) {
   return speechControlsVisible(mode, kind, state.speech);
 }
 
-// Effektiver Modus: gewaehlter Modus, Fallback auf den anderen Modus wenn der
-// gewaehlte nicht verfuegbar ist (z.B. Server down -> Browser), sonst "none".
+// Effective mode: selected mode, fallback to the other mode when the
+// selected one is unavailable (e.g. server down -> browser), otherwise "none".
 export function effectiveModeFor(kind) {
   const mode = speechMode();
   if (mode === "none") return "none";
@@ -61,8 +61,8 @@ export async function selectedModeAvailable(kind) {
   return false;
 }
 
-// Verarbeitet nur die neuen Results ab resultIndex (verarbeitete Ergebnisse
-// werden nicht erneut gezaehlt -> keine Duplikate) und liefert final+interim.
+// Processes only the new results from resultIndex (already processed results
+// are not counted again -> no duplicates) and returns final+interim.
 export function mergeTranscript(finalSoFar, results, resultIndex) {
   let final = finalSoFar || "";
   let interim = "";
@@ -90,7 +90,7 @@ export function speechStatusLabel(mode, speech) {
   return { text: "Nicht verfügbar", cls: "err" };
 }
 
-// Single Source of Truth fuer das Settings-Menue: Label zum gewaehlten Modus.
+// Single source of truth for the settings menu: label for the selected mode.
 export function statusLabel(mode) {
   return speechStatusLabel(mode, state.speech);
 }
@@ -98,8 +98,8 @@ export function statusLabel(mode) {
 let activeAudio = null;
 let systemSpeaking = false;
 
-// Hook fuer das Aufnahme-Modul (recorder.js): speak() stoppt eine laufende
-// Aufnahme, ohne dass die Module zyklisch importieren muessen.
+// Hook for the recording module (recorder.js): speak() stops a running
+// recording without the modules having to import cyclically.
 let recordingStopper = null;
 export function registerRecordingStopper(fn) {
   recordingStopper = fn;
@@ -127,8 +127,8 @@ export function stopSpeech() {
   document.querySelectorAll(".ttsBtn.on").forEach((x) => x.classList.remove("on"));
 }
 
-// TTS-Aktion inkl. Modus-Erkennung: system -> speechSynthesis, server -> Voice
-// Companion. onError(reason) wird bei nicht verfuegbarem Modus/Fehler gerufen.
+// TTS action incl. mode detection: system -> speechSynthesis, server -> voice
+// companion. onError(reason) is called when the mode is unavailable / on error.
 export async function speak(text, btn, { onError } = {}) {
   const mode = effectiveModeFor("tts");
   if (mode === "none" || !controlsVisible("tts")) {
@@ -139,7 +139,7 @@ export async function speak(text, btn, { onError } = {}) {
     await onError?.(mode === "system" ? SYSTEM_UNAVAILABLE_MSG : VOICE_UNAVAILABLE_MSG);
     return;
   }
-  // laufende Aufnahme stoppen und Puffer verwerfen (Wiedergabe gewinnt ueber STT)
+  // stop the running recording and discard the buffer (playback wins over STT)
   stopRecording({ discard: true });
   if (mode === "system") {
     const u = new SpeechSynthesisUtterance(text || "");
@@ -156,7 +156,7 @@ export async function speak(text, btn, { onError } = {}) {
     return;
   }
   const audio = new Audio();
-  // sofort als aktiv markieren, damit ein schneller zweiter Klick stoppt
+  // mark as active immediately so that a quick second click stops
   activeAudio = audio;
   btn?.classList.add("on");
   try {
@@ -173,7 +173,7 @@ export async function speak(text, btn, { onError } = {}) {
     if (audio.__stopped) return; // durch stopSpeech() gewollt beendet -> kein Fehler
     if (activeAudio === audio) activeAudio = null;
     btn?.classList.remove("on");
-    // Kurze Fehlermeldung (3s) statt blocking-Overlay
+    // Short error message (3s) instead of a blocking overlay
     await onError?.(err.message || "Vorlesen fehlgeschlagen.", 3000);
   }
 }

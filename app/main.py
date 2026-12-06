@@ -32,8 +32,8 @@ CSP_APP = (
 
 
 def _framing_allowed(request: Request) -> bool:
-    # ?embed=1 erlaubt Framing der App-Seiten (Einbettung per WebView/iframe);
-    # /api/* bleibt immer DENY.
+    # ?embed=1 allows framing of the app pages (embedding via WebView/iframe);
+    # /api/* always stays DENY.
     if request.url.path.startswith("/api/"):
         return False
     return "embed" in parse_qs(request.url.query, keep_blank_values=True)
@@ -58,8 +58,8 @@ def create_app(
         non_page_prefixes=("/api", "/static", "/css", "/js", "/partials"),
     )
 
-    # Domain-Exceptions zentral an der HTTP-Grenze mappen: Router und Services
-    # werfen sie nur, die Status/Detail-Zuordnung lebt genau hier an einer Stelle.
+    # Map domain exceptions centrally at the HTTP boundary: routers and services
+    # only raise them, the status/detail mapping lives in exactly one place here.
     @app.exception_handler(SessionNotFound)
     async def _on_session_not_found(request: Request, exc: SessionNotFound) -> JSONResponse:
         return JSONResponse({"detail": "Session nicht gefunden"}, status_code=404)
@@ -109,8 +109,8 @@ def create_app(
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         if _framing_allowed(request):
-            # X-Frame-Options kennt kein Wildcard -> Header weglassen und statt-
-            # dessen per CSP alle Ancestors erlauben
+            # X-Frame-Options has no wildcard -> omit the header and instead allow
+            # all ancestors via CSP
             if "X-Frame-Options" in response.headers:
                 del response.headers["X-Frame-Options"]
             response.headers["Content-Security-Policy"] = CSP_APP.replace("frame-ancestors 'none'", "frame-ancestors *")
@@ -118,10 +118,9 @@ def create_app(
             response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers["Content-Security-Policy"] = CSP_APP
         if not request.url.path.startswith("/api/"):
-            # Statische ES-Module duerfen nie aus dem Heuristik-Cache bedient
-            # werden: nach einem Deploy muss der Browser revalidieren, sonst
-            # mischt er alte/neue Module und das Linken des Modul-Graphen
-            # schlaegt fehl (App startet nicht mehr).
+            # Static ES modules must never be served from the heuristic cache:
+            # after a deploy the browser must revalidate, otherwise it mixes
+            # old/new modules and linking the module graph fails (app no longer starts).
             response.headers.setdefault("Cache-Control", "no-cache")
         if cfg.ssl_certfile:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -142,11 +141,11 @@ def create_app(
 
     @app.get("/s/{sid:path}", include_in_schema=False)
     def session_page(sid: str) -> Response:
-        # SPA-Route: In-App-View einer Session als eigener Pfad (vor dem Static-Mount),
-        # damit die Session-ID in der Browser-URL steht und serverseitig im Visit-Stack
-        # landet. {sid:path} + immer index.html: auch ungueltige/leer IDs sollen per
-        # Refresh die App laden ({"detail":"Not Found"}), nicht 404 — der Client faellt
-        # auf die gespeicherte aktive Session zurueck.
+        # SPA route: in-app view of a session as its own path (before the static mount),
+        # so the session ID is in the browser URL and lands server-side in the visit stack.
+        # {sid:path} + always index.html: even invalid/empty IDs should load the app on
+        # refresh ({"detail":"Not Found"}), not 404 — the client falls back to the
+        # stored active session.
         return FileResponse(STATIC_DIR / "index.html")
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

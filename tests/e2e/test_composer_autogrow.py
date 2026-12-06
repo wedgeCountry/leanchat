@@ -1,7 +1,7 @@
-"""e2e-Tests: Chat-Eingabefeld (Composer) waechst sofort bei Zeilenumbruch und schrumpft sofort beim Loeschen.
+"""e2e tests: chat input field (composer) grows immediately on line break and shrinks immediately on delete.
 
-Mobil-Format (iPhone-aehnlicher Viewport mit Touch), damit das Verhalten auf einem
-Smartphone abgedeckt ist. Alle Selektoren laufen ueber ``data-testid``.
+Mobile format (iPhone-like viewport with touch) so the behavior is covered on a
+smartphone. All selectors run via ``data-testid``.
 """
 
 from __future__ import annotations
@@ -60,9 +60,9 @@ def test_input_grows_at_line_wrap_and_shrinks_on_delete(mobile_page, base_url):
     one_line_h = initial["h"]
     assert initial["len"] == 0
 
-    # Zeichen fuer Zeichen tippen: nach jedem Zeichen muss der gesamte Inhalt
-    # sichtbar sein (scrollHeight <= clientHeight + 1), d.h. das Feld waechst
-    # spaetestens beim Zeilenumbruch auf die zweite Zeile.
+    # Typing character by character: after each character the entire content must be
+    # visible (scrollHeight <= clientHeight + 1), i.e. the field grows
+    # at the latest at the line break onto the second line.
     growth = {0: one_line_h}
     for ch in LONG_TEXT:
         mobile_page.keyboard.type(ch)
@@ -76,8 +76,8 @@ def test_input_grows_at_line_wrap_and_shrinks_on_delete(mobile_page, base_url):
     assert final["h"] > one_line_h + 10, "input should have grown beyond one line"
     assert final["sh"] <= final["ch"] + 1
 
-    # Zeichen fuer Zeichen loeschen: das Feld muss sofort wieder schrumpfen,
-    # sobald eine Zeile geleert ist (gleiche Hoehe wie beim Wachsen bei gleicher Laenge).
+    # Deleting character by character: the field must shrink again immediately,
+    # as soon as a line is emptied (same height as when growing at the same length).
     for _ in range(len(LONG_TEXT)):
         mobile_page.keyboard.press("Backspace")
         m = _metrics(mobile_page)

@@ -61,7 +61,7 @@ def test_user_db_persists_across_reopen(db):
 
 
 def test_user_db_read_only_access_does_not_write_file(db):
-    """Reine Lesezugriffe duerfen die verschluesselte Datei nicht neu schreiben."""
+    """Pure reads must not rewrite the encrypted file."""
     user = _make_user()
     with db.user_db(user) as con:
         q_create_session(con, "Session A")
@@ -75,7 +75,7 @@ def test_user_db_read_only_access_does_not_write_file(db):
 
 
 def test_user_db_read_on_missing_file_creates_no_file(db):
-    """Lesezugriff auf eine nicht existente User-DB legt keine Datei an."""
+    """Read access to a non-existent user DB creates no file."""
     user = _make_user()
     with db.user_db(user) as con:
         assert q_get_user_settings(con) == {}
@@ -90,7 +90,7 @@ def test_messages_sorted_by_timestamp_with_system_first(db):
         m2 = q_add_message(con, s["id"], {"role": "assistant", "text": "zweite"})
         m3 = q_add_message(con, s["id"], {"role": "system", "text": "system-prompt"})
         m4 = q_add_message(con, s["id"], {"role": "user", "text": "dritte"})
-        # Zeitstempel explizit setzen (created_at hat ms-Aufloesung):
+        # set timestamp explicitly (created_at has ms resolution):
         # id-Reihenfolge != Zeitstempel-Reihenfolge, System-Prompt zuletzt angelegt.
         for mid, ts in ((m1["id"], 300), (m2["id"], 100), (m3["id"], 50), (m4["id"], 200)):
             con.execute("UPDATE messages SET created_at = ? WHERE id = ?", (ts, mid))
@@ -99,7 +99,7 @@ def test_messages_sorted_by_timestamp_with_system_first(db):
 
 
 def test_add_message_stores_ms_created_at_and_update_can_patch_it(db):
-    """created_at ist ms seit Epoch (Basis fuer die chronologische Bubble-Sortierung)."""
+    """created_at is ms since epoch (basis for the chronological bubble sorting)."""
     user = _make_user()
     with db.user_db(user) as con:
         s = q_create_session(con, "Ts")
@@ -129,15 +129,15 @@ def test_single_user_identity_is_derived_from_secret():
     b = single_user_identity("secret-1")
     c = single_user_identity("secret-2")
     assert a["uid"] == b["uid"] and a["key"] == b["key"]  # Ableitung deterministisch
-    assert a["uid"] == c["uid"] and a["key"] != c["key"]  # uid fix, Schluessel aus dem Secret
+    assert a["uid"] == c["uid"] and a["key"] != c["key"]  # uid fixed, key derived from the secret
     assert a["email"] == SINGLE_USER_EMAIL
     assert a["username"] == SINGLE_USER_NAME
     assert len(base64.urlsafe_b64decode(a["key"])) == 32
 
 
 def test_user_db_migrates_legacy_key_on_write(db):
-    """Mit der alten SHA-256-Ableitung verschluesselte DBs werden per Legacy-Fallback
-    gelesen und beim naechsten Schreibzugriff mit dem neuen Argon2id-Schluessel persistiert."""
+    """DBs encrypted with the old SHA-256 derivation are read via the legacy fallback
+    and persisted with the new Argon2id key on the next write."""
     from app.identity import legacy_key, single_user_identity
 
     secret = "migrations-secret"
@@ -154,7 +154,7 @@ def test_user_db_migrates_legacy_key_on_write(db):
 
 
 def test_user_db_migrates_messages_type_check_for_toolresult(db):
-    """Bestehende DBs (alter CHECK ohne 'toolresult') werden per Tabellen-Rebuild migriert."""
+    """Existing DBs (old CHECK without 'toolresult') are migrated via a table rebuild."""
     import sqlite3
 
     user = _make_user()
@@ -222,7 +222,7 @@ def test_session_settings_table_roundtrip_upsert_and_cascade(db):
         q_set_session_setting(con, s["id"], "system_prompt", "Sei sehr knapp.")  # Upsert
         assert q_get_session_settings(con, s["id"]) == {"system_prompt": "Sei sehr knapp."}
         assert q_get_session_settings(con, s2["id"]) == {}
-        q_delete_session(con, s["id"])  # ON DELETE CASCADE entfernt die Settings mit
+        q_delete_session(con, s["id"])  # ON DELETE CASCADE removes the settings with it
         assert q_get_session_settings(con, s["id"]) == {}
 
 
@@ -259,7 +259,7 @@ def test_migrate_legacy_llm_settings_into_tile(db):
         assert stored["theme"] == "dark"
         for key in ("base", "host", "port", "model", "api_key"):
             assert key not in stored
-        # idempotent: zweite Migration legt kein weiteres Tile an
+        # idempotent: a second migration does not create another tile
         q_migrate_legacy_llm_settings(con)
         assert len(q_list_llm_models(con)) == 1
 

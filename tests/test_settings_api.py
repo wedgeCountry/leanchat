@@ -21,7 +21,7 @@ def test_default_settings(client, auth_headers):
 
 
 def test_default_model_id_roundtrip_and_validation(client, auth_headers):
-    """default_model_id zeigt auf ein llm_models-Tile; ungueltige IDs werden abgelehnt."""
+    """default_model_id points to an llm_models tile; invalid IDs are rejected."""
     created = client.post(
         "/api/settings/models",
         json={"provider": "Lokal", "host": "192.168.1.10", "port": "8000", "model": "gpt-x"},
@@ -29,7 +29,7 @@ def test_default_model_id_roundtrip_and_validation(client, auth_headers):
     )
     assert created.status_code == 201, created.text
     mid = created.json()["id"]
-    # erstes Tile wird automatisch zum Standard
+    # the first tile automatically becomes the default
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == str(mid)
 
     res = client.put("/api/settings", json={"theme": "dark", "default_model_id": str(mid)}, headers=auth_headers)
@@ -44,7 +44,7 @@ def test_default_model_id_roundtrip_and_validation(client, auth_headers):
     assert client.put("/api/settings", json={"default_model_id": "abc"}, headers=auth_headers).status_code == 422
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == str(mid)
 
-    # default_model_id und weitere Keys in einem PUT landen gemeinsam
+    # default_model_id and other keys land together in one PUT
     res = client.put(
         "/api/settings", json={"default_model_id": str(mid), "theme": "dark", "system_prompt": "p"}, headers=auth_headers
     )
@@ -89,8 +89,8 @@ def test_boolean_display_settings_roundtrip(client, auth_headers):
 
 
 def test_legacy_user_setting_keys_fall_back_to_default(client, auth_headers, app):
-    """Umbenannte alte Schluessel (bubbles_user_*) werden nicht mehr gelesen:
-    Default greift (bubbles_checkable default True, bubbles_deletable default False)."""
+    """Renamed old keys (bubbles_user_*) are no longer read:
+    the default applies (bubbles_checkable default True, bubbles_deletable default False)."""
     from app.identity import single_user_identity
     from app.db import database as dbq
 
@@ -130,7 +130,7 @@ def test_speech_mode_rejects_invalid_value(client, auth_headers):
 
 
 def test_frontend_bool_setting_keys_match_backend():
-    """static/js/settingsKeys.js muss zu BOOL_SETTINGS passen (Single Source of Truth)."""
+    """static/js/settingsKeys.js must match BOOL_SETTINGS (single source of truth)."""
     js = (REPO_ROOT / "app" / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")
     keys_block, defaults_block = js.split("export const BOOL_SETTING_DEFAULTS")
     keys = re.findall(r'"([a-z_]+)"', keys_block)
@@ -140,7 +140,7 @@ def test_frontend_bool_setting_keys_match_backend():
 
 
 def test_frontend_session_setting_keys_match_backend():
-    """static/js/settingsKeys.js: SESSION_SETTING_KEYS muss zu SESSION_SETTING_KEYS im Backend passen."""
+    """static/js/settingsKeys.js: SESSION_SETTING_KEYS must match SESSION_SETTING_KEYS in the backend."""
     from app.services.settings import SESSION_SETTING_KEYS
 
     js = (REPO_ROOT / "app" / "static" / "js" / "settingsKeys.js").read_text(encoding="utf-8")

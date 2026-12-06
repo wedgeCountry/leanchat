@@ -24,12 +24,12 @@ def get_message_service(request: Request) -> MessageService:
 
 
 def get_current_user(request: Request) -> UserIdentity:
-    """Die eine lokale User-Identitaet (kein Login, siehe app/identity.py)."""
+    """The one local user identity (no login, see app/identity.py)."""
     user: UserIdentity = request.app.state.user
     return user
 
 
 def get_current_user_ws(ws: WebSocket) -> UserIdentity:
-    """Wie get_current_user, aber fuer WebSocket-Routen."""
+    """Like get_current_user, but for WebSocket routes."""
     user: UserIdentity = ws.app.state.user
     return user

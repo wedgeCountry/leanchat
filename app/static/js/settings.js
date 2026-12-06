@@ -40,7 +40,7 @@ function syncSpeechModeRadios() {
   });
 }
 
-// Stand beim Oeffnen des Overlays; Schliessen ohne Speichern stellt ihn wieder her
+// State when the overlay opens; closing without saving restores it
 let openedSpeechMode = "server";
 
 function closeSettings() {
@@ -54,8 +54,8 @@ export async function updateSpeechStatus() {
   const status = $("speechStatus");
   if (!status) return;
   const mode = selectedSpeechMode();
-  // Auswahl sofort in den State uebernehmen, sonst schalten micBtn/Speaker erst beim Speichern um
-  // (refreshSpeechAvailability feuert leanchat:speech-availability); persistiert wird erst bei Speichern
+  // Adopt the selection into the state immediately, otherwise micBtn/speaker only switch on save
+  // (refreshSpeechAvailability fires leanchat:speech-availability); persisted only on save
   state.settings.speech_mode = mode;
   status.textContent = "Prüfe…";
   status.className = "connStatus";
@@ -91,7 +91,7 @@ export function initSettings() {
 export function openSettings(tab = "general") {
   $("settingsGeneral").hidden = tab !== "general";
   $("settingsLlm").hidden = tab !== "llm";
-  // Speichern/Abbrechen gelten nur fuer den Allgemein-Tab; der LLM-Tab arbeitet mit Tiles + eigenem Modal
+  // Save/cancel apply only to the general tab; the LLM tab works with tiles + its own modal
   $("settingsActions").hidden = tab !== "general";
   $("settings-title").textContent = tab === "llm" ? "LLM-Einstellungen" : "Einstellungen";
   if (tab === "llm") renderModelTiles();

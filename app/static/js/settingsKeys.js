@@ -1,4 +1,4 @@
-// Single Source of Truth im Frontend; muss zu BOOL_SETTINGS (app/services/settings.py) passen.
+// Single source of truth in the frontend; must match BOOL_SETTINGS (app/services/settings.py).
 export const BOOL_SETTING_KEYS = [
   "bubbles_deletable",
   "bubbles_checkable",
@@ -29,5 +29,5 @@ export function defaultBoolSettings() {
   return Object.fromEntries(BOOL_SETTING_KEYS.map((k) => [k, BOOL_SETTING_DEFAULTS[k]]));
 }
 
-// Single Source of Truth fuer Session-Settings; muss zu SESSION_SETTING_KEYS (app/services/settings.py) passen.
+// Single source of truth for session settings; must match SESSION_SETTING_KEYS (app/services/settings.py).
 export const SESSION_SETTING_KEYS = ["system_prompt", "model_id"];

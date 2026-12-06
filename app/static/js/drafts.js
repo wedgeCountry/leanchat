@@ -1,11 +1,11 @@
 import { state } from "./state.js";
 
-// Composer-Entwuerfe pro Session im localStorage (ueberlebt auch Reload); ein
-// geleerter Entwurf wird als Key entfernt, damit die Map nicht waechst.
+// Composer drafts per session in localStorage (survives reload too); a
+// cleared draft is removed as a key so the map does not grow.
 const KEY = "leanchat.drafts";
 
-// spaet aufloesen: in manchen Umgebungen (Node-Tests, Privacy-Modi) ist das
-// global erst spaeter bzw. gar nicht verfuegbar bzw. wirft der Zugriff
+// resolve late: in some environments (node tests, privacy modes) the
+// global is only available later or not at all or the access throws
 function storage() {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;
@@ -52,9 +52,9 @@ export function clearDraft(sessionId) {
   if (delete map[sessionId]) writeAll(map);
 }
 
-// Laedt den Entwurf der aktiven Session in den Composer, sobald sich die aktive
-// Session aendert (renderAll in main.js ruft das bei jedem Rendern; der Entwurf
-// der abgewählten Session ist da bereits per input-Event gespeichert).
+// Loads the draft of the active session into the composer as soon as the active
+// session changes (renderAll in main.js calls this on every render; the draft
+// of the deselected session is already saved via input event by then).
 let syncedId;
 export function syncDraftInput() {
   const id = state.activeId ?? null;

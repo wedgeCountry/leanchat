@@ -93,7 +93,7 @@ function fakeChat(scrollTop, top = 100) {
 }
 
 function fakeScrollBubble(chat, top, heights) {
-  // getBoundingClientRect spiegelt die Hoehe des jeweiligen Modus (CSS line-clamp etc.)
+  // getBoundingClientRect reflects the height of the respective mode (CSS line-clamp etc.)
   const b = fakeBubble();
   b.getBoundingClientRect = () => {
     const h = heights[b.dataset.mode] ?? 0;
@@ -104,8 +104,8 @@ function fakeScrollBubble(chat, top, heights) {
 }
 
 test("setBubbleMode kollabiert oberhalb des Viewports ohne Scroll-Sprung", () => {
-  // Bubble komplett oberhalb des Viewports: Inhalt an der Viewport-Kante rueckt um
-  // die volle Schrumpfung hoch -> scrollTop korrigiert mit (Browser-Clamp wird ueberschrieben)
+  // Bubble completely above the viewport: content at the viewport edge shifts up by
+  // the full shrink -> scrollTop corrects accordingly (browser clamp is overridden)
   const chat = fakeChat(1000);
   const b = fakeScrollBubble(chat, -400, { full: 500, collapsed: 40 });
   b.dataset.mode = "full";
@@ -118,7 +118,7 @@ test("setBubbleMode: Bubble schneidet die obere Viewport-Kante -> Anker an der k
   const b = fakeScrollBubble(chat, -100, { full: 500, collapsed: 40 });
   b.dataset.mode = "full";
   setBubbleMode(b, "collapsed");
-  // untere Kante nach Kollaps: 300 + (-100 + 500 - 100) - 460 = 140 -> scrollTop landet darauf
+  // lower edge after collapse: 300 + (-100 + 500 - 100) - 460 = 140 -> scrollTop lands on it
   assert.equal(chat.scrollTop, 140);
 });
 
@@ -238,8 +238,8 @@ function fakeDelBubble() {
 }
 
 function fakeBubbleEl() {
-  // minimales Element, das bubbleEl() braucht (innerHTML wird nicht geparst, die
-  // per querySelector abgefragten Kindknoten werden als Fakes geliefert)
+  // minimal element that bubbleEl() needs (innerHTML is not parsed, the
+  // child nodes queried via querySelector are provided as fakes)
   const el = {
     className: "",
     dataset: {},

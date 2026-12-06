@@ -1,9 +1,9 @@
-"""SSE-Parsing und -Serialisierung (einzige Stelle mit ``data:``-Logik, siehe AGENTS.md Regel 4).
+"""SSE parsing and serialization (the only place with ``data:`` logic, see AGENTS.md rule 4).
 
-``parse_sse_data``/``parse_sse_buffer`` sind die Parse-Primitive, ``SseParser``
-hält den Pufferzustand beim Streamen, ``sse_event`` serialisiert ausgehende Events.
-Der LLM-Stream wird bewusst nicht gefiltert (Anzeige-Settings wirken clientseitig),
-damit alle Blöcke persistiert werden.
+``parse_sse_data``/``parse_sse_buffer`` are the parsing primitives, ``SseParser``
+keeps the buffer state while streaming, ``sse_event`` serializes outgoing events.
+The LLM stream is deliberately not filtered (display settings act client-side),
+so all blocks get persisted.
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from typing import Any
 
 
 def sse_event(payload: dict[str, Any]) -> str:
-    """Ein SSE-Event serialisieren (einzige Stelle, die das ausgehende ``data:``-Wire-Format baut)."""
+    """Serialize one SSE event (the only place building the outgoing ``data:`` wire format)."""
     return f"data: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
 
 def parse_sse_data(data: str) -> dict[str, Any] | None:
-    """Parst einen einzelnen SSE-data-Payload; ``[DONE]`` und ungueltiges JSON -> None."""
+    """Parses a single SSE data payload; ``[DONE]`` and invalid JSON -> None."""
     if data == "[DONE]":
         return None
     try:
@@ -29,7 +29,7 @@ def parse_sse_data(data: str) -> dict[str, Any] | None:
 
 
 def parse_sse_buffer(buf: str) -> tuple[list[dict[str, Any]], str]:
-    """Zerlegt einen SSE-Puffer in vollstaendige Events und den unvollstaendigen Rest."""
+    """Splits an SSE buffer into complete events and the incomplete remainder."""
     events: list[dict[str, Any]] = []
     lines = buf.split("\n")
     rest = lines.pop()
@@ -44,7 +44,7 @@ def parse_sse_buffer(buf: str) -> tuple[list[dict[str, Any]], str]:
 
 
 class SseParser:
-    """Statefuler SSE-Parser: ``feed`` nimmt Text-Chunks und liefert fertige Events."""
+    """Stateful SSE parser: ``feed`` takes text chunks and returns complete events."""
 
     def __init__(self) -> None:
         self._buf = ""

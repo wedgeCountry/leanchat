@@ -11,10 +11,10 @@ export function addAttachments(files) {
   renderAttachments();
 }
 
-// Laedt die angehaengten Rohdateien zur Session hoch (Multipart, ohne Base64-Overhead);
-// das Lesen/Dekodieren passiert serverseitig (POST /api/sessions/{sid}/attachments).
-// Liefert References. ``pending`` default: die aktuelle Pending-Liste (send() splicet sie
-// frueher fuers optimistische UI und reicht sie hier durch).
+// Uploads the attached raw files to the session (multipart, no base64 overhead);
+// reading/decoding happens server-side (POST /api/sessions/{sid}/attachments).
+// Returns references. ``pending`` default: the current pending list (send() splices it
+// earlier for the optimistic UI and passes it through here).
 export async function uploadPendingAttachments(sid, pending = state.pendingAttachments.splice(0)) {
   const refs = [];
   for (const a of pending) {

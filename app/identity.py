@@ -1,11 +1,10 @@
-"""Single-User-Identitaet ohne Login.
+"""Single-user identity without login.
 
-Es gibt keine Registrierung und keine Session-Cookies: Die eine lokale
-User-Identitaet (uid + Schluessel der verschluesselten SQLite-DB) wird
-deterministisch aus dem Server-Secret abgeleitet (``single_user_identity``).
-Der Schluessel wird per Argon2id mit festem Salt abgeleitet; ``legacy_key``
-traegt die alte SHA-256-Ableitung fuer die Re-Verschluesselung bestehender
-DBs (siehe db/database.py).
+There is no registration and no session cookies: the one local user identity
+(uid + key of the encrypted SQLite DB) is derived deterministically from the
+server secret (``single_user_identity``). The key is derived via Argon2id with
+a fixed salt; ``legacy_key`` carries the old SHA-256 derivation for re-encrypting
+existing DBs (see db/database.py).
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ SINGLE_USER_NAME = "Local"
 
 
 def _derive_key(secret: str) -> str:
-    """Argon2id mit festem Salt (deterministisch aus dem Secret abgeleitet)."""
+    """Argon2id with fixed salt (derived deterministically from the secret)."""
     salt = hashlib.sha256(b"leanchat-single-user").digest()[:16]
     raw = hash_secret_raw(
         secret.encode("utf-8"), salt,
@@ -32,16 +31,15 @@ def _derive_key(secret: str) -> str:
 
 
 def legacy_key(secret: str) -> str:
-    """Vorgaenger-Ableitung (unsalted SHA-256) - nur fuer die Migration bestehender DBs."""
+    """Predecessor derivation (unsalted SHA-256) - only for migrating existing DBs."""
     digest = hashlib.sha256(f"{secret}:{SINGLE_USER_EMAIL}".encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii")
 
 
 def single_user_identity(secret: str) -> UserIdentity:
-    """Leitet die lokale User-Identitaet (uid + Schluessel der per-user DB)
-    aus dem Server-Secret ab. Deterministisch und stateless: gleiches Secret
-    => gleiche per-user DB. Wird einmalig beim App-Start berechnet und auf
-    ``app.state.user`` gehalten (Argon2id ist teuer)."""
+    """Derives the local user identity (uid + key of the per-user DB) from the
+    server secret. Deterministic and stateless: same secret => same per-user DB.
+    Computed once at app start and kept on ``app.state.user`` (Argon2id is expensive)."""
     uid = hashlib.sha256(SINGLE_USER_EMAIL.encode("utf-8")).hexdigest()[:16]
     return {
         "uid": uid,

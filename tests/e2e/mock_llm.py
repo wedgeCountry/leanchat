@@ -1,18 +1,18 @@
-"""Minimaler Mock eines OpenAI-kompatiblen Endpunkts fuer die GUI-Tests.
+"""Minimal mock of an OpenAI-compatible endpoint for the GUI tests.
 
-Start: ``uvicorn mock_llm:app --port <port>`` (aus diesem Verzeichnis).
-Antwortet auf ``POST /v1/chat/completions`` mit einem SSE-Stream. Standard-Antwort
-(in agentenueblicher Reihenfolge): reasoning_content, tool_call, tool_result, content.
-Trigger im Text der letzten User-Message: "doppelzyklus" (zwei volle
-Reasoning/Toolcall/Toolresult/Message-Zyklen in einem Stream), "langsam" (Abbruch-Test),
-"lang" (lange Antwort), "oneline" (eine lange Zeile), "vielechunks" (lange Antwort in
-mehreren Chunks mit Pause - Expand waehrend des Streams muss nach Stream-Ende erhalten
-bleiben), "denkslow" (Reasoning in mehreren Chunks mit Pause - Live-Streaming des
-Thinking-Bubbles), Dateiinhalt -> Datei-Antwort.
+Start: ``uvicorn mock_llm:app --port <port>`` (from this directory).
+Answers ``POST /v1/chat/completions`` with an SSE stream. Default response
+(in agent-typical order): reasoning_content, tool_call, tool_result, content.
+Trigger in the text of the last user message: "doppelzyklus" (two full
+reasoning/toolcall/toolresult/message cycles in one stream), "langsam" (abort test),
+"lang" (long answer), "oneline" (one long line), "vielechunks" (long answer in
+several chunks with pause - expand mode chosen during the stream must survive after stream end
+), "denkslow" (reasoning in several chunks with pause - live streaming of the
+thinking bubble), file content -> file answer.
 
-Ausserdem zeichnet der Mock jeden Request-Body auf: ``GET /received`` liefert die Liste aller
-aufgezeichneten ``POST /chat/completions``-Bodies (JSON), ``POST /received/clear`` leert sie -
-fuer e2e-Assertions auf den an das LLM gesendeten Kontext.
+The mock also records every request body: ``GET /received`` returns the list of all
+recorded ``POST /chat/completions`` bodies (JSON), ``POST /received/clear`` clears them -
+for e2e assertions on the context sent to the LLM.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-# Aufgezeichnete Request-Bodies (nur /chat/completions), siehe GET /received
+# Recorded request bodies (only /chat/completions), see GET /received
 _received: list[dict] = []
 
 
@@ -77,8 +77,8 @@ async def app(scope, receive, send):
         file_read = "Krokodil-Ledertasche" in str(content)
         lorem_read = "Lorem ipsum dolor sit amet" in str(content)
         if file_read:
-            # Der Datei-Anhang der letzten Nachricht wurde als Text mitgeschickt:
-            # das LLM "liest" ihn und antwortet mit dem geheimen Wort.
+            # The file attachment of the last message was sent along as text:
+            # the LLM "reads" it and answers with the secret word.
             chunks = [
                 {"choices": [{"delta": {"content": "Die Datei enthält das geheime Wort: Krokodil-Ledertasche"}}]},
             ]
@@ -87,8 +87,8 @@ async def app(scope, receive, send):
                 {"choices": [{"delta": {"content": "Die Datei enthält Lorem ipsum (20 Zeilen)."}}]},
             ]
         elif "denkslow" in str(content):
-            # Reasoning in mehreren Chunks mit Pause, dann kurze Antwort: zum Testen,
-            # dass das Reasoning-Bubble live (waehrend des Streams) erscheint und waechst
+            # Reasoning in several chunks with pause, then a short answer: to test
+            # that the reasoning bubble appears live (during the stream) and grows
             chunks = [
                 {"choices": [{"delta": {"reasoning_content": "Denke Teil 1... "}}]},
                 {"choices": [{"delta": {"reasoning_content": "Denke Teil 2... "}}]},
@@ -96,16 +96,16 @@ async def app(scope, receive, send):
                 {"choices": [{"delta": {"content": "Fertig"}}]},
             ]
         elif "vielechunks" in str(content):
-            # Lange Antwort in mehreren Chunks mit Pause: zum Testen, dass ein waehrend
-            # des Streams gewaehlter Expand-Modus den Refresh nach Stream-Ende ueberlebt
+            # Long answer in several chunks with pause: to test that an expand mode
+            # chosen during the stream survives the refresh after stream end
             chunks = [
                 {"choices": [{"delta": {"content": "\n".join(f"Zeile {i}" for i in range(1, 6))}}]},
                 {"choices": [{"delta": {"content": "\n" + "\n".join(f"Zeile {i}" for i in range(6, 11))}}]},
                 {"choices": [{"delta": {"content": "\n" + "\n".join(f"Zeile {i}" for i in range(11, 16))}}]},
             ]
         elif "chunky" in str(content):
-            # Mehrere Content-Chunks mit Pause dazwischen: zum Testen, dass der Client
-            # den Stream stufenweise (bit by bit) sieht
+            # Several content chunks with pause in between: to test that the client
+            # the Stream stufenweise (bit by bit) sieht
             chunks = [
                 {"choices": [{"delta": {"content": "Alpha "}}]},
                 {"choices": [{"delta": {"content": "Beta "}}]},
@@ -113,24 +113,24 @@ async def app(scope, receive, send):
                 {"choices": [{"delta": {"content": "Delta"}}]},
             ]
         elif "langsam" in str(content):
-            # Langsamer Stream mit Pause: zum Testen des Abbruchs (Teilausgabe bleibt erhalten)
+            # Slow stream with pause: to test abort (partial output is kept)
             chunks = [
                 {"choices": [{"delta": {"content": "Teil A "}}]},
                 {"choices": [{"delta": {"content": "Teil B"}}]},
             ]
         elif "lang" in str(content):
-            # Lange mehrzeilige Antwort: zum Testen des Bubble-Clamp-Zyklus
+            # Long multi-line answer: to test the bubble clamp cycle
             chunks = [
                 {"choices": [{"delta": {"content": "\n".join(f"Zeile {i}" for i in range(1, 16))}}]},
             ]
         elif "oneline" in str(content):
-            # Eine einzige sehr lange Zeile: collapsed darf nur eine GUI-Zeile zeigen
+            # A single very long line: collapsed may show only one GUI line
             chunks = [
                 {"choices": [{"delta": {"content": "Lorem ipsum dolor sit amet " * 40}}]},
             ]
         elif "doppelzyklus" in str(content):
-            # Zwei volle Zyklen in einem Stream: Reasoning, Toolcall, Toolresult, Message,
-            # dann nochmals Reasoning, Toolcall, Toolresult, Message
+            # Two full cycles in a stream: reasoning, toolcall, toolresult, message,
+            # then again reasoning, toolcall, toolresult, message
             chunks = [
                 {"choices": [{"delta": {"reasoning_content": "Denken eins... "}}]},
                 {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "get_weather", "arguments": '{"city":"Berlin"}'}}]}}]},

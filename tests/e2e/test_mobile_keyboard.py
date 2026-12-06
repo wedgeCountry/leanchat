@@ -1,9 +1,9 @@
-"""e2e-Tests: Composer bleibt bei geoeffneter Soft-Tastatur sichtbar und am unteren Rand.
+"""e2e tests: composer stays visible and at the bottom edge while the soft keyboard is open.
 
-Mobil-Format (iPhone-aehnlicher Viewport mit Touch). Desktop-Chromium zeigt keine
-echte Tastatur - der Tastatur-Zustand wird deshalb ueber den exportierten
-``applyVisualViewport``-Handler mit einem gestubbten Visual Viewport simuliert.
-Alle Selektoren laufen ueber ``data-testid``.
+Mobile format (iPhone-like viewport with touch). Desktop Chromium shows no
+real keyboard - the keyboard state is therefore simulated via the exported
+``applyVisualViewport`` handler with a stubbed visual viewport.
+All Selektoren laufen about ``data-testid``.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def mobile_page(server_port):
 
 @pytest.fixture()
 def mobile_speech_page(server_port):
-    """Touch-Seite mit gestubbtem speechSynthesis (System-TTS ohne echtes Audio)."""
+    """Touch page with stubbed speechSynthesis (system TTS without real audio)."""
     pytest.importorskip("playwright.sync_api")
     from playwright.sync_api import sync_playwright
 
@@ -74,7 +74,7 @@ def test_composer_stays_at_bottom_of_visual_viewport_when_keyboard_open(mobile_p
     mobile_page.wait_for_selector(T["chat_input"])
     mobile_page.locator(T["chat_input"]).click()
 
-    # Tastatur offen simulieren: Visual Viewport schrumpft auf 400px, Fenster-Pan aktiv
+    # Simulate keyboard open: visual viewport shrinks to 400px, window pan active
     result = mobile_page.evaluate(
         """async () => {
           const mod = await import('/js/viewport.js');
@@ -101,9 +101,9 @@ def test_composer_stays_at_bottom_of_visual_viewport_when_keyboard_open(mobile_p
 
 
 def test_composer_flush_at_bottom_when_keyboard_collapsed(mobile_page, base_url):
-    """Tastatur wieder zu (nach dem Oeffnen): Root-Hoehe wird auf die volle Visual-Viewport-
-    Hoehe zurueckgesetzt, der Pan wird resettet und der Composer klebt am unteren sichtbaren
-    Rand - darunter nur das Composer-Padding (10px; in der Emulation ist die Safe-Area 0)."""
+    """Keyboard closed again (after opening): root height is reset to the full visual viewport
+    height, the pan is reset and the composer sticks to the bottom visible
+    edge - below it only the composer padding (10px; in the emulation the safe area is 0)."""
     _login(mobile_page, base_url)
     mobile_page.wait_for_selector(T["chat_input"])
     mobile_page.locator(T["chat_input"]).click()
@@ -138,8 +138,8 @@ def test_composer_flush_at_bottom_when_keyboard_collapsed(mobile_page, base_url)
 
 
 def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page, base_url, llm_expect):
-    """Minimalismus auf Touch-Geraet (kein Hover): Bubble-Toolbar ist dauerhaft ausgeblendet —
-    auch ohne Hover-Event — und oeffnet sich per Langdruck (contextmenu) als Kontextmenue."""
+    """Minimalism on touch device (no hover): bubble toolbar is permanently hidden —
+    even without a hover event — and opens via long press (contextmenu) as a context menu."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Touch-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -163,7 +163,7 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     mobile_page.wait_for_selector(bubble, timeout=llm_expect["timeout_ms"])
     mobile_page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
 
-    # Touch-Geraet: es gibt kein Hover — die Toolbar muss trotzdem ausgeblendet sein
+    # Touch device: there is no hover — the toolbar must still be hidden
     assert mobile_page.locator(toolbar_btn).first.evaluate("el => getComputedStyle(el).display") == "none", (
         "Toolbar muss im Minimalismus auf Touch-Geraeten ausgeblendet sein"
     )
@@ -171,22 +171,22 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
         "Rollen-Label muss im Minimalismus ausgeblendet sein"
     )
 
-    # Touch + Minimalismus: Textauswahl bleibt aktiv (Langdruck = natives Systemmenue),
-    # Doppel-Tap oeffnet das App-Menue, Tap bei offenem Menue schliesst, Scroll-Geste oeffnet nichts
+    # Touch + minimalism: text selection stays active (long press = native system menu),
+    # double-tap opens the app menu, tap with menu open closes it, scroll gesture opens nothing
     body_sel = f"{bubble} .bubbleBody"
     assert mobile_page.locator(body_sel).evaluate("el => getComputedStyle(el).userSelect") in ("text", "auto"), "Textauswahl darf im Minimalismus nicht per CSS deaktiviert sein"
-    # systemeigenes Doppel-Tap-Zoom (Firefox Android) auf den Bubbles abgeschaltet — der
-    # Doppel-Tap ist unserer (App-Kontextmenue); Scrollen/Pan bleibt via touch-action:manipulation
+    # system double-tap zoom (Firefox Android) disabled on the bubbles — the
+    # double-tap is ours (app context menu); scrolling/pan remains via touch-action:manipulation
     assert mobile_page.locator(bubble).evaluate("el => getComputedStyle(el).touchAction") == "manipulation", "touch-action muss im Minimalismus 'manipulation' sein (kein systemeigenes Doppel-Tap-Zoom)"
     menu = mobile_page.locator('[data-testid="bubble-context-menu"]')
 
     box = mobile_page.locator(bubble).bounding_box()
     cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    mobile_page.touchscreen.tap(cx, cy)  # einfacher Tap -> KEIN Menue
+    mobile_page.touchscreen.tap(cx, cy)  # single tap -> NO menu
     mobile_page.wait_for_timeout(300)
     assert menu.count() == 0, "einfacher Tap darf im Minimalismus kein Kontextmenue oeffnen"
-    # Doppel-Tap (zwei pointerdown+click-Paare in einem Tick -> deterministisch schnell genug);
-    # das zweite pointerdown muss preventDefault sein, damit Firefox nicht das Wort selektiert
+    # Double-tap (zwei pointerdown+click-Paare in a Tick -> deterministisch schnell genug);
+    # the second pointerdown must be preventDefault so Firefox does not select the word
     mobile_page.wait_for_timeout(400)  # evtl. stale lastTap ablaufen lassen
     dbl = mobile_page.evaluate(
         """(sel) => {
@@ -210,11 +210,11 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     assert menu.locator("button").count() >= 2, "Kontextmenue muss Kopieren und die Bubble-Aktionen enthalten"
     assert menu.locator("button svg").count() == 0, "Kontextmenue darf keine Icons enthalten (nur Text)"
     assert menu.locator('[data-testid="ctx-copy"]').count() == 1, "Menue-Eintrag fehlt: ctx-copy"
-    # Tap auf die Bubble (ausserhalb des Menues, das am Doppel-Tap-Punkt oeffnet) schliesst es
+    # Tap on the bubble (outside the menu that opens at the double-tap point) closes it
     mobile_page.touchscreen.tap(box["x"] + 20, box["y"] + 6)
     mobile_page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # Doppel-Tap auf einer ANDEREN Bubble: das offene App-Menue schliesst wieder (genau eines offen)
+    # Double-tap on ANOTHER bubble: the open app menu closes again (exactly one open)
     other = '[data-testid="chat"] .bubble[data-role="user"]'
     mobile_page.wait_for_timeout(400)  # evtl. stale lastTap ablaufen lassen
     mobile_page.evaluate(
@@ -234,7 +234,7 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     mobile_page.keyboard.press("Escape")
     mobile_page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # System-Auswahlmenue offen (aktive Textauswahl): Tap darf kein App-Menue oeffnen
+    # System selection menu open (active text selection): tap must not open an app menu
     mobile_page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -266,7 +266,7 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     mobile_page.keyboard.press("Escape")
     mobile_page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # Scroll-Geste (Pointer wird bewegt, click landet versetzt) darf kein Menue oeffnen
+    # Scroll gesture (pointer moves, click lands offset) must not open a menu
     opened = mobile_page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -280,7 +280,7 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
     )
     assert opened is False, "Scroll/Pan-Geste darf kein Kontextmenue oeffnen"
 
-    # Langdruck (contextmenu) bleibt nativ: kein preventDefault, kein eigenes Menue
+    # Long press (contextmenu) stays native: no preventDefault, no own menu
     not_prevented = mobile_page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -296,11 +296,11 @@ def test_minimalism_hides_toolbar_on_touch_and_longpress_opens_menu(mobile_page,
 
 
 def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_expect):
-    """Minimalismus auf Touch: ein einfacher Tap auf eine Bubble schaltet den Expand-Modus
-    zyklisch weiter (normal -> full -> collapsed -> normal), wie der Expand-Button im
-    Normalmodus. Der Doppel-Tap oeffnet als eigene Aktion
-    nur das Kontextmenue (kein Modus-Wechsel); Scroll-Gesten loesen weder Menue noch
-    Modus-Wechsel aus."""
+    """Minimalism on touch: a single tap on a bubble cycles the expand mode
+    (normal -> full -> collapsed -> normal), like the expand button in
+    normal mode. The double-tap opens as its own action
+    only the context menu (no mode change); scroll gestures trigger neither menu nor
+    mode change."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Tap-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -329,10 +329,10 @@ def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_
         return mobile_page.locator(bubble).evaluate("el => el.dataset.mode")
 
     def tap():
-        # Bubble-Hoehe aendert sich je Modus -> Zielpunkt jedes Mal neu messen
+        # Bubble height changes per mode -> re-measure the target point each time
         box = mobile_page.locator(bubble).bounding_box()
         mobile_page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        # > Doppel-Tap-Fenster (350ms): der Einfach-Tap feuert, der naechste Tap zaehlt nicht als Doppel-Tap
+        # > double-tap window (350ms): the single tap fires, the next tap does not count as a double-tap
         mobile_page.wait_for_timeout(500)
 
     assert mode() == "normal"
@@ -344,7 +344,7 @@ def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_
     assert mode() == "normal", "dritter Tap: collapsed -> normal (voller Zyklus)"
     assert menu.count() == 0, "Einfach-Taps duerfen kein Kontextmenue oeffnen"
 
-    # Doppel-Tap (zwei pointerdown+click-Paare in einem Tick): eigene Aktion — Menue ja, Modus-Wechsel nein
+    # Double-tap (two pointerdown+click pairs in one tick): own action — menu yes, mode change no
     mobile_page.wait_for_timeout(400)  # evtl. stale lastTap ablaufen lassen
     opened = mobile_page.evaluate(
         """(sel) => {
@@ -360,13 +360,13 @@ def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_
         bubble,
     )
     assert opened is True, "Doppel-Tap muss das Kontextmenue oeffnen"
-    mobile_page.wait_for_timeout(500)  # ein von der ersten Tap-Haelfte geplanter Modus-Wechsel darf nicht feuern
+    mobile_page.wait_for_timeout(500)  # a mode change scheduled by the first tap half must not fire
     assert mode() == "normal", "Doppel-Tap darf den Expand-Modus nicht aendern"
     menu.wait_for(state="visible")
     mobile_page.keyboard.press("Escape")
     mobile_page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # Scroll-Geste (Pointer wird bewegt, click landet versetzt): weder Menue noch Modus-Wechsel
+    # Scroll gesture (pointer moves, click lands offset): neither menu nor mode change
     mobile_page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -383,9 +383,9 @@ def test_minimalism_single_tap_cycles_expansion_mode(mobile_page, base_url, llm_
 
 
 def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url, llm_expect):
-    """Minimalismus auf Touch mit laufender Wiedergabe (TTS): ein einfacher Tap stoppt die
-    Wiedergabe NICHT, sondern schaltet den Expand-Modus zyklisch weiter. Doppel-Tap oder Esc
-    stoppen die Wiedergabe (dann kein Kontextmenue, kein Expand-Wechsel)."""
+    """Minimalism on touch with playback running (TTS): a single tap does NOT stop the
+    playback, but cycles the expand mode. Double-tap or Esc
+    stop the playback (then no context menu, no expand change)."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-TTS-Test braucht den Mock-LLM")
     page = mobile_speech_page
@@ -409,7 +409,7 @@ def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url
     page.reload()
     page.wait_for_selector(bubble, timeout=llm_expect["timeout_ms"])
     page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
-    page.wait_for_selector(tts_btn, state="attached")  # Button existiert auch im ausgeblendeten Head
+    page.wait_for_selector(tts_btn, state="attached")  # button also exists in the hidden head
 
     speaking = "async () => (await import('/js/ttsDetectionService.js')).isSpeaking()"
     menu = page.locator('[data-testid="bubble-context-menu"]')
@@ -418,10 +418,10 @@ def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url
         return page.locator(bubble).evaluate("el => el.dataset.mode")
 
     def tap():
-        # Bubble-Hoehe aendert sich je Modus -> Zielpunkt jedes Mal neu messen
+        # Bubble height changes per mode -> re-measure the target point each time
         box = page.locator(bubble).bounding_box()
         page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        # > Doppel-Tap-Fenster (350ms): der Einfach-Tap feuert, der naechste Tap zaehlt nicht als Doppel-Tap
+        # > double-tap window (350ms): the single tap fires, the next tap does not count as a double-tap
         page.wait_for_timeout(500)
 
     def dbltap():
@@ -440,29 +440,29 @@ def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url
         )
 
     def start_speech():
-        # Speaker-Button liegt im ausgeblendeten Head -> per JS klicken
+        # speaker button is in the hidden head -> click via JS
         page.evaluate(f"() => document.querySelector('{tts_btn}').click()")
         page.wait_for_function(speaking, timeout=10000)
 
     start_speech()
     assert mode() == "normal"
 
-    # Einfach-Tap waehrend der Wiedergabe: stoppt NICHT, sondern normaler Expand-Zyklus
+    # Single tap during playback: does NOT stop, but normal expand cycle
     tap()
     assert page.evaluate(speaking) is True, "Einfach-Tap darf die Wiedergabe nicht stoppen"
     assert mode() == "full", "Einfach-Tap feuert den normalen Expand-Zyklus"
     assert menu.count() == 0, "der Tap darf kein Kontextmenue oeffnen"
 
-    # Doppel-Tap waehrend der Wiedergabe: stoppt sie, oeffnet kein Menue
+    # Double-tap during playback: stops it, opens no menu
     page.wait_for_timeout(400)  # evtl. stale lastTap ablaufen lassen
     opened = dbltap()
-    page.wait_for_timeout(500)  # ein von der ersten Tap-Haelfte geplanter Expand darf nicht feuern
+    page.wait_for_timeout(500)  # an expand scheduled by the first tap half must not fire
     assert opened is False, "Doppel-Tap darf waehrend der Wiedergabe kein Kontextmenue oeffnen"
     assert page.evaluate(speaking) is False, "Doppel-Tap muss die Wiedergabe stoppen"
     assert page.evaluate("() => window.__tts.cancelCalls") >= 1, "speechSynthesis.cancel() wurde gerufen"
     assert mode() == "full", "Doppel-Tap aendert nicht den Expand-Modus"
 
-    # Esc stoppt die Wiedergabe ebenfalls
+    # Esc also stops the playback
     start_speech()
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
@@ -470,10 +470,10 @@ def test_minimalism_dbltap_or_escape_stops_playback(mobile_speech_page, base_url
     assert menu.count() == 0
 
 def test_send_tap_keeps_input_focus_when_keep_keyboard_open(mobile_page, base_url, llm_expect):
-    """Setting keep_keyboard_open (Default an): Tap auf Senden darf auf dem Smartphone die
-    Tastatur nicht schliessen - der Focus-Wechsel auf den Button (mousedown-Default) wird
-    unterdrueckt, der Input bleibt fokussiert; der click feuert trotzdem (Nachricht geht raus).
-    Mit keep_keyboard_open=false wechselt der Focus auf den Button (Tastatur klappt zu)."""
+    """Setting keep_keyboard_open (default on): tapping send must not close the keyboard on the smartphone -
+    the focus change to the button (mousedown default) is
+    suppressed, the input stays focused; the click still fires (message goes out).
+    With keep_keyboard_open=false the focus moves to the button (keyboard closes)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -484,19 +484,19 @@ def test_send_tap_keeps_input_focus_when_keep_keyboard_open(mobile_page, base_ur
 
     active = "() => document.activeElement?.dataset.testid"
 
-    # Default an: Input fokussieren, dann Senden tappen -> Focus bleibt im Input
+    # Default on: focus input, then tap send -> focus stays in the input
     mobile_page.locator(T["chat_input"]).click()
     assert mobile_page.evaluate(active) == "chat-input"
     mobile_page.fill(T["chat_input"], "Hallo")
     mobile_page.click(T["send_btn"])
     assert mobile_page.evaluate(active) == "chat-input", "Send-Tap darf den Input nicht blur-en (Tastatur bleibt offen)"
-    # click hat trotz preventDefault des mousedown gefeuert: User-Bubble ist unterwegs
+    # click fired despite preventDefault of the mousedown: user bubble is on its way
     mobile_page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"user\"]').length === 1",
         timeout=llm_expect["timeout_ms"],
     )
 
-    # Setting aus: nach Reload wechselt der Focus auf den Send-Button (Tastatur klappt zu)
+    # Setting off: after reload the focus moves to the send button (keyboard closes)
     res = api_client.put("/api/settings", json={"keep_keyboard_open": False})
     assert res.status_code == 200, res.text
     mobile_page.reload()
@@ -508,9 +508,9 @@ def test_send_tap_keeps_input_focus_when_keep_keyboard_open(mobile_page, base_ur
     assert mobile_page.evaluate(active) == "send-btn", "mit keep_keyboard_open=false darf der Send-Tap den Button fokussieren"
 
 def test_minimalism_touch_dbltap_menu_action_delete(mobile_page, base_url, llm_expect):
-    """Minimalismus auf Touch: der Doppel-Tap oeffnet das Kontextmenue; ein Menue-Eintrag
-    (hier Loeschen, der Menue-Abbildung des versteckten Muellimer-Buttons) fuehrt die Aktion
-    aus - die User-Bubble ist danach weg."""
+    """Minimalism on touch: the double-tap opens the context menu; a menu entry
+    (here delete, the menu representation of the hidden trash-button) performs the action
+    - the user bubble is gone afterwards."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -531,7 +531,7 @@ def test_minimalism_touch_dbltap_menu_action_delete(mobile_page, base_url, llm_e
     assert mobile_page.locator(user_sel).count() == 1
     mobile_page.wait_for_function("() => document.documentElement.classList.contains('bubbles-minimal')")
 
-    # Doppel-Tap (zwei pointerdown+click-Paare in einem Tick) oeffnet das App-Kontextmenue
+    # Double-tap (two pointerdown+click pairs in one tick) opens the app context menu
     opened = mobile_page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -549,7 +549,7 @@ def test_minimalism_touch_dbltap_menu_action_delete(mobile_page, base_url, llm_e
     menu = mobile_page.locator('[data-testid="bubble-context-menu"]')
     menu.wait_for(state="visible")
 
-    # Menue-Eintrag Loeschen fuehrt dieselbe Aktion wie der versteckte Toolbar-Button aus
+    # Menu entry delete performs the same action as the hidden toolbar button
     del_item = menu.locator('[data-testid="ctx-bubble-delete-btn"]')
     assert del_item.count() == 1, "Menue muss den Loeschen-Eintrag enthalten"
     del_item.click()
