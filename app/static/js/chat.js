@@ -38,6 +38,11 @@ export function abortStream() {
 // persistierten Stand frisch gelesen hat (generating=0 + erfolgreicher Detail-Fetch).
 let sseState = null; // { seq, messages, sid } — letzter Stand aus der Service-Layer
 let liveStream = null;
+let lastSseAt = 0; // letzter Empfang eines SSE-Events (state/chunk/ping) für den Watchdog
+// Watchdog-Schwelle: > 3x server-seitiges Heartbeat (Default 15s). Eine silent
+// abgestorbene Verbindung (Proxy/NAT-Timeout ohne error-Event) wird geschlossen und
+// beim selben Poll-Tick neu geoeffnet (voller state beim Connect per seq-Merge).
+const SSE_WATCHDOG_MS = 45_000;
 
 // Reines Merge (testbar): state-Event (Voll-Snapshot) uebernehmen, chunk-Event (nur neue
 // Fragmente) auf die Live-Bubble applizieren; jeweils nur wenn seq neuer.
@@ -114,6 +119,7 @@ export function closeLiveStream() {
 function openLiveStream(s) {
   closeStreamSocket(); // sseState bleibt: nahtloser Uebergang beim (Re-)Connect per seq-Merge
   liveStream = openStream(`/chat/stream/${s.id}`);
+  lastSseAt = Date.now(); // frischer Connect: Watchdog zaehlt ab jetzt
   liveStream.onmessage = (e) => {
     let ev;
     try {
@@ -121,6 +127,8 @@ function openLiveStream(s) {
     } catch {
       return;
     }
+    lastSseAt = Date.now();
+    if (ev.type === "ping") return; // Heartbeat: nur Liveness, kein State-Change
     if (ev.type === "state") {
       const merged = applySseState(ev, sseState);
       if (merged !== sseState) {
@@ -808,6 +816,10 @@ export async function pollOnce() {
     await loadSessions().catch(() => {});
     const s = activeSession();
     const generating = !!s?.generating;
+    // Watchdog: zu lange kein SSE-Event -> Verbindung silent abgestorben; Socket
+    // schliessen (sseState bleibt fuer den seq-Merge beim Reconnect), der Poll
+    // oeffnet direkt im Anschluss neu und faellt ggf. auf /messages/generating zurueck
+    if (liveStream && Date.now() - lastSseAt > SSE_WATCHDOG_MS) closeStreamSocket();
     if (generating && s && !liveStream) openLiveStream(s);
     let synced = false;
     if (s) {
@@ -844,9 +856,10 @@ export async function pollOnce() {
     }
     const view = viewMessages();
     if (JSON.stringify(view) !== JSON.stringify(lastMessages)) renderChat(view);
-    // Poll-Loop nur solange die *offene* Session generiert - eine Generierung im
-    // Hintergrund darf ein idle Tab nicht zum Dauer-Poll zwingen
-    if (s?.generating) ensurePolling();
+    // Poll-Loop solange die *offene* Session generiert oder der letzte Sync fehlschlug
+    // (sonst bliebe bei generating 1->0 ein veralteter SSE-Stand bis zum Refresh stehen) -
+    // eine Generierung im Hintergrund darf ein idle Tab nicht zum Dauer-Poll zwingen
+    if (s?.generating || (s && !synced)) ensurePolling();
     else stopPolling();
   } finally {
     pollInFlight = false;

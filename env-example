@@ -47,6 +47,12 @@ LEANCHAT_ALLOW_PRIVATE_LLM=1
 # evictiert und beim naechsten Zugriff aus der DB neu geladen (Default 300).
 # LEANCHAT_HOT_SESSION_TTL_S=300
 
+# --- SSE-Heartbeat (Sekunden) ---
+# Intervall der ping-Events auf GET /api/chat/stream/{sid} waehrend einer laufenden
+# Generierung: haelt die SSE-Verbindung bei Proxies/NATs lebendig, wenn das LLM laenger
+# keine Chunks liefert (sonst Idle-Timeout-Kappung mitten im Stream). 0 deaktiviert.
+# LEANCHAT_SSE_HEARTBEAT_S=15
+
 # --- Voice Companion (STT/TTS-Server aus vendors/voice_companion-*.whl) ---
 # Laeuft der Voice-Companion auf einem anderen Port, hier anpassen.
 # LEANCHAT_VOICE_BASE=http://127.0.0.1:8001

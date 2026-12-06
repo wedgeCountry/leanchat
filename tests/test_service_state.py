@@ -283,3 +283,33 @@ def test_manifest_marks_live_block_as_generating(svc, store, user, monkeypatch):
 def test_manifest_unknown_session_is_none(svc, user):
     assert asyncio.run(svc.manifest(user, "unbekannt")) is None
     assert svc.live_message(user, "unbekannt") is None
+
+
+def test_stream_emits_heartbeat_ping_while_generation_stalls(user, store):
+    """Heartbeat: haelt die Generierung laenger still (z. B. langer Tool-Call ohne
+    Chunks), sendet stream() trotzdem regelmaessig ping-Events - sonst kappt ein
+    Proxy/NAT die byte-idle SSE-Verbindung nach seinem Idle-Timeout unbemerkt."""
+    svc = MessageService(store, sse_heartbeat_s=0.05)
+
+    async def main():
+        sid = (await store.create_session(user, "S")).id
+        state = await svc._hot(user, sid)
+        state.generation = asyncio.Event()  # laufend, aber keine Events
+        agen = svc.stream(user, sid)
+        first = await asyncio.wait_for(agen.__anext__(), timeout=1)
+        assert first["type"] == "state"
+        pings = 0
+
+        async def collect():
+            nonlocal pings
+            async for ev in agen:
+                if ev["type"] == "ping":
+                    pings += 1
+                    if pings >= 2:
+                        return
+
+        await asyncio.wait_for(collect(), timeout=2)
+        await agen.aclose()
+        return pings
+
+    assert asyncio.run(main()) >= 2, "mindestens zwei ping-Events waehrend der Stillstandsphase"

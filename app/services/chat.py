@@ -33,6 +33,7 @@ from .sse import SseParser
 from .store import MessageNotFound, SessionNotFound, UserStoreProtocol
 
 DEFAULT_HOT_TTL_S = 300.0
+DEFAULT_SSE_HEARTBEAT_S = 15.0
 
 # Puffer pro SSE-Subscriber (Voll-Snapshot-Events); bei Ueberlauf Drop-Oldest, siehe _put
 _SUBSCRIBER_QUEUE_MAX = 8
@@ -301,9 +302,10 @@ class _GenerationRun:
 class MessageService:
     """In-Memory-Message-Store + Schreib-Funnel + Persistenz-Orchestrierung."""
 
-    def __init__(self, store: UserStoreProtocol, hot_ttl_s: float = DEFAULT_HOT_TTL_S) -> None:
+    def __init__(self, store: UserStoreProtocol, hot_ttl_s: float = DEFAULT_HOT_TTL_S, sse_heartbeat_s: float = DEFAULT_SSE_HEARTBEAT_S) -> None:
         self._store = store
         self._hot_ttl_s = hot_ttl_s
+        self._sse_heartbeat_s = sse_heartbeat_s
         self._sessions: dict[str, _SessionState] = {}
         self._abort_requested: set[str] = set()
         # Starke Referenzen auf laufende Hintergrund-Tasks, damit der GC sie nicht killt
@@ -606,13 +608,27 @@ class MessageService:
             return None
         return state.seq, open_blocks[-1]
 
+    async def _heartbeat(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
+        """Regelmaessig ping-Events in die Subscriber-Queue legen, solange der Stream offen
+        ist: haelt die SSE-Verbindung bei Proxies/NATs lebendig, wenn die Generierung laenger
+        keine Chunks liefert. Bei voller Queue wird der Ping verworfen - ein Heartbeat darf
+        nie ein echtes Event verdraengen."""
+        while True:
+            await asyncio.sleep(self._sse_heartbeat_s)
+            try:
+                q.put_nowait({"type": "ping"})
+            except asyncio.QueueFull:
+                pass
+
     async def stream(self, user: UserIdentity, sid: str) -> AsyncIterator[dict[str, Any]]:
         """SSE-Event-Stream einer Session aus dem In-Memory-State.
 
         ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null -
         beim Connect und bei Mutationen), ``chunk`` (nur die neuen Stream-Fragmente
-        waehrend der Generierung), ``done`` (Generierung beendet), ``idle`` (Session
-        nicht hot / keine laufende Generierung - Client faellt auf das Manifest zurueck).
+        waehrend der Generierung), ``ping`` (Heartbeat ohne seq, nur Liveness -
+        haelt die Verbindung bei Idle-Timeouts von Proxies offen), ``done`` (Generierung
+        beendet), ``idle`` (Session nicht hot / keine laufende Generierung - Client faellt
+        auf das Manifest zurueck).
         """
         state = self._sessions.get(self._key(user, sid))
         if state is None or state.generation is None:
@@ -621,6 +637,7 @@ class MessageService:
         q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAX)
         state.subscribers.add(q)
         state.last_touch = time.monotonic()
+        hb = asyncio.create_task(self._heartbeat(q)) if self._sse_heartbeat_s > 0 else None
         try:
             yield self._state_event(state)
             while True:
@@ -631,6 +648,12 @@ class MessageService:
                 yield ev
         finally:
             state.subscribers.discard(q)
+            if hb is not None:
+                hb.cancel()
+                try:
+                    await hb
+                except asyncio.CancelledError:
+                    pass
 
     # --- Generierungs-Loop ---
 

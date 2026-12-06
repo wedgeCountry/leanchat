@@ -735,3 +735,38 @@ def test_chat_stream_publishes_each_chunk_progressively_before_done(client, auth
     assert live_texts == ["Ha", "Hallo ", "Hallo Welt"], f"jeder Chunk einzeln publiziert: {live_texts}"
     seqs = [e["seq"] for e in state_events]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), "seq steigt pro Event"
+
+
+def test_chat_stream_sends_heartbeat_ping_while_upstream_stalls(client, app, auth_headers, monkeypatch):
+    """Heartbeat Ende-zu-Ende ueber den Router: stalled die Upstream-Generierung nach
+    einem Chunk (kein weiterer Read), muss der SSE-Stream trotzdem ping-Events senden,
+    bevor done kommt - sonst verliert ein idle-Timeoutter Proxy die Verbindung mitten
+    in der Generierung."""
+    app.state.message_service._sse_heartbeat_s = 0.05
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        async def body():
+            yield b'data: {"choices":[{"delta":{"content":"Teil A "}}]}\n\n'
+            await asyncio.sleep(0.4)  # haengender Read: keine weiteren Chunks
+            yield b'data: {"choices":[{"delta":{"content":"Teil B"}}]}\n\n'
+            yield b"data: [DONE]\n\n"
+
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+
+    def factory(**kwargs):
+        kwargs.pop("timeout", None)
+        return RealAsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr("app.services.llm.httpx.AsyncClient", factory)
+    sid = _new_session(client, auth_headers)
+    _post_user_message(client, auth_headers, sid)
+    assert _start_chat(client, auth_headers, sid).status_code == 202
+
+    with client.stream("GET", f"/api/chat/stream/{sid}", headers=auth_headers) as res:
+        assert res.status_code == 200
+        body = res.read().decode("utf-8")
+
+    events = _parse_sse_events(body)
+    pings = [e for e in events if e["type"] == "ping"]
+    assert pings, "waehrend des Upstream-Stillstands muessen ping-Events auf dem SSE-Stream erscheinen"
+    assert events[-1]["type"] == "done"
