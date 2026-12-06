@@ -221,6 +221,7 @@ class _GenerationRun:
         settings: dict[str, bool] | None,
         publish: Callable[[_SessionState], None],
         publish_chunks: Callable[[_SessionState, list[dict[str, Any]]], None],
+        publish_finalized: Callable[[_SessionState, list[dict[str, Any]]], None],
         read_timeout_s: float | None = None,
     ) -> None:
         self._store = store
@@ -232,6 +233,7 @@ class _GenerationRun:
         self._api_key = api_key
         self._payload = payload
         self._settings = settings
+        self._publish_finalized = publish_finalized
         self._read_timeout_s = read_timeout_s
         self._publish = publish
         self._publish_chunks = publish_chunks
@@ -276,6 +278,9 @@ class _GenerationRun:
         for m, s in zip(closed, stored):
             m.id = s.id
             m.ts = s.ts
+        # Per-Bubble-Finalize melden: id/ts der persistierten Bloecke pushen
+        self._state.seq += 1
+        self._publish_finalized(self._state, [{"id": m.id, "ts": m.ts, "kind": m.type} for m in closed])
 
     async def _final_flush(self) -> None:
         """Ein einziges DB-Oeffnen am Stream-Ende: bei normalem Ende wird der letzte
@@ -388,6 +393,18 @@ class MessageService:
             except asyncio.QueueFull:
                 # Ein verworfener append-Chunk wuerde den Client-Stand korrumpieren ->
                 # bei Ueberlauf Voll-Snapshot statt Chunk (selbstheilend per seq-Merge)
+                self._put(q, self._state_event(state))
+
+    def _publish_finalized(self, state: _SessionState, blocks: list[dict[str, Any]]) -> None:
+        """Abgeschlossene (persistierte) Bloecke als finalized-Event publizieren: der Client
+        versieht die Live-Bubbles sofort mit id/ts, statt auf den naechsten state-Snapshot
+        zu warten. Bei Queue-Ueberlauf Voll-Snapshot (selbstheilend per seq-Merge)."""
+        state.last_touch = time.monotonic()
+        ev = {"type": "finalized", "seq": state.seq, "blocks": blocks}
+        for q in state.subscribers:
+            try:
+                q.put_nowait(ev)
+            except asyncio.QueueFull:
                 self._put(q, self._state_event(state))
 
     # --- Status / Abort ---
@@ -632,7 +649,9 @@ class MessageService:
 
         ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null -
         beim Connect und bei Mutationen), ``chunk`` (nur die neuen Stream-Fragmente
-        waehrend der Generierung), ``ping`` (Heartbeat ohne seq, nur Liveness -
+        waehrend der Generierung), ``finalized`` (id/ts abgeschlossener, persistierter
+        Bloecke beim Block-Abschluss - Client versieht die Live-Bubbles sofort mit id/ts),
+        ``ping`` (Heartbeat ohne seq, nur Liveness -
         haelt die Verbindung bei Idle-Timeouts von Proxies offen), ``done`` (Generierung
         beendet), ``idle`` (Session nicht hot / keine laufende Generierung - Client faellt
         auf das Manifest zurueck).
@@ -684,5 +703,5 @@ class MessageService:
         eins am Ende); der offene Block bleibt im Speicher und wird bei Abort/Fehler
         verworfen (aus dem Memory entfernt, nie persistiert).
         """
-        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks, read_timeout_s=read_timeout_s)
+        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks, publish_finalized=self._publish_finalized, read_timeout_s=read_timeout_s)
         await run.run()

@@ -60,6 +60,19 @@ export function applySseState(ev, cur) {
     for (const c of ev.chunks || []) applyChunk(base, c);
     return { seq: ev.seq, messages: base };
   }
+  if (ev.type === "finalized") {
+    // Abgeschlossene Bloecke kommen in Stream-Reihenfolge -> auf die Live-Bubbles
+    // (id=null) in derselben Reihenfolge abbilden und mit id/ts versehen
+    const base = cur ? [...cur.messages] : normalizeMessages(state.messages || []);
+    const liveIdxs = [];
+    base.forEach((m, i) => { if (m.id == null) liveIdxs.push(i); });
+    for (const [i, b] of (ev.blocks || []).entries()) {
+      const idx = liveIdxs[i];
+      if (idx == null) break;
+      if (base[idx].type === b.kind) base[idx] = { ...base[idx], id: b.id, ts: b.ts };
+    }
+    return { seq: ev.seq, messages: base };
+  }
   return cur;
 }
 
@@ -129,7 +142,7 @@ function openLiveStream(s) {
     }
     lastSseAt = Date.now();
     if (ev.type === "ping") return; // Heartbeat: nur Liveness, kein State-Change
-    if (ev.type === "state") {
+    if (ev.type === "state" || ev.type === "chunk" || ev.type === "finalized") {
       const merged = applySseState(ev, sseState);
       if (merged !== sseState) {
         sseState = { ...merged, sid: s.id };

@@ -22,11 +22,11 @@ list per chunk during generation.
 - `GET /api/sessions/{sid}/manifest` → `SessionManifestOut {id, name, ts, generating, messages: [{id, ts, generating}]}`
 - `GET /api/sessions/{sid}/messages/{mid}` → `MessageOut` (404 if not in session)
 - `GET /api/sessions/{sid}/messages/generating` → `LiveMessageOut {seq, message}` (404 when idle)
-- SSE `GET /api/chat/stream/{sid}`: `state` (full snapshot, on connect and on mutations), `chunk` (append-only fragments; `append:false` for tool blocks which are re-rendered server-side), `ping` (heartbeat, no seq, liveness only), `done` / `idle` as before. On subscriber-queue overflow a `chunk` is replaced by a full `state` event (self-healing; dropped append-chunks would corrupt the client). A `ping` never displaces a queued event (dropped on full queue).
+- SSE `GET /api/chat/stream/{sid}`: `state` (full snapshot, on connect and on mutations), `chunk` (append-only fragments; `append:false` for tool blocks which are re-rendered server-side), `finalized` (`{id, ts, kind}` of blocks persisted at a type switch mid-stream, so the client can mark the live bubble as persisted immediately), `ping` (heartbeat, no seq, liveness only), `done` / `idle` as before. On subscriber-queue overflow a `chunk` is replaced by a full `state` event (self-healing; dropped append-chunks would corrupt the client). A `ping` never displaces a queued event (dropped on full queue).
 
 ## Client rules (`app/static/js/chat.js`)
 
-- `applySseState`: `state` → full replace by seq; `chunk` → append/replace on the live tail bubble (new bubble on `new_block` or type change); seq guard unchanged.
+- `applySseState`: `state` → full replace by seq; `chunk` → append/replace on the live tail bubble (new bubble on `new_block` or type change); `finalized` → assign `id`/`ts` to the matching trailing live bubbles (stream order); seq guard unchanged. `onmessage` routes `state`/`chunk`/`finalized` through `applySseState`.
 - `syncFromManifest(sid, man)`: fetch only divergent ids, drop ids absent from the manifest, set `state.messagesSid`.
 - `pollOnce`: full detail only when `state.messagesSid !== sid || state.messages.length === 0`; otherwise manifest sync. Poll loop condition: active session's `generating` flag, or an active session whose last sync failed. Watchdog: no SSE event for `SSE_WATCHDOG_MS` -> close socket (keep `sseState` for the seq-merge), reopen on the same tick. `ping` events only refresh liveness (`lastSseAt`), never change state.
 - Session switch (`leanchat:session-selected`) triggers `pollOnce()` so opening a generating session resumes SSE + polling.

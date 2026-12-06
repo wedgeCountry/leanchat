@@ -86,7 +86,7 @@ function installHarness(cfg = { generating: 1, manifestFails: 0 }) {
   state.settings = { ...saved.settings };
 
   return {
-    cfg, streams, counters, fetched, persisted, live,
+    cfg, streams, counters, fetched, persisted, live, elements,
     advance: (ms) => { now += ms; },
     restore() {
       stopPolling();
@@ -155,6 +155,21 @@ test("generating 1->0 mit fehlgeschlagenem Manifest-Sync stoppt den Poll-Loop ni
     // naechster Tick mit wieder funktionierendem Manifest heilt den Stand und stoppt sauber
     await pollOnce();
     assert.ok(h.counters.clear > 0, "nach erfolgreichem Sync bei generating=0 stoppt der Loop");
+  } finally {
+    h.restore();
+  }
+});
+
+test("SSE chunk-Events werden per onmessage auf die Live-Ansicht appliziert (kein Drop)", async () => {
+  const h = installHarness({ generating: 1 });
+  try {
+    await pollOnce();
+    assert.equal(h.streams.length, 1);
+    const chat = h.elements.chat;
+    h.streams[0].onmessage({ data: JSON.stringify({ type: "state", seq: 10, messages: [h.persisted] }) });
+    const before = chat.children.length;
+    h.streams[0].onmessage({ data: JSON.stringify({ type: "chunk", seq: 11, chunks: [{ kind: "message", text: "Hallo", append: true, new_block: true }] }) });
+    assert.ok(chat.children.length > before, "chunk-Event mit new_block muss die Live-Ansicht rendern (kein Drop mehr)");
   } finally {
     h.restore();
   }

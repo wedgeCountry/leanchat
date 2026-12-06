@@ -46,3 +46,27 @@ test("applyToLiveState: lokale Mutation wird auf den SSE-Stand der aktiven Sessi
   assert.equal(applyToLiveState(sse, "andere", (msgs) => []), sse, "andere Session: Live-Stand bleibt unveraendert");
   assert.equal(applyToLiveState(null, "s1", (msgs) => []), null, "ohne Live-Stand kein Fehler");
 });
+
+test("applySseState: finalized-Event versieht die passende Live-Bubble mit id/ts", () => {
+  const cur = {
+    seq: 10,
+    messages: [
+      { id: 1, role: "user", type: "message", text: "F", ts: 1000, in_context: true },
+      { id: null, role: "assistant", type: "reasoning", text: "denke", ts: 111, in_context: false },
+      { id: null, role: "assistant", type: "message", text: "Ant", ts: 112, in_context: true },
+    ],
+  };
+  const ev = { type: "finalized", seq: 11, blocks: [{ id: 2, ts: 2000, kind: "reasoning" }] };
+  const merged = applySseState(ev, cur);
+  assert.equal(merged.seq, 11);
+  assert.equal(merged.messages[1].id, 2, "persistierter Block bekommt seine id");
+  assert.equal(merged.messages[1].ts, 2000, "... und seinen Abschluss-Zeitstempel");
+  assert.equal(merged.messages[2].id, null, "offene Bubble bleibt live (id=null)");
+  assert.equal(applySseState(ev, merged), merged, "seq-Guard ignoriert veraltetes finalized-Event");
+});
+
+test("applySseState: chunk-Event appliziert Fragmente auf die Live-Bubble", () => {
+  const cur = { seq: 10, messages: [{ id: null, role: "assistant", type: "message", text: "Ha", ts: 100, in_context: true }] };
+  const merged = applySseState({ type: "chunk", seq: 11, chunks: [{ kind: "message", text: "llo", append: true, new_block: false }] }, cur);
+  assert.equal(merged.messages[0].text, "Hallo");
+});
