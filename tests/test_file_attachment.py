@@ -1,8 +1,8 @@
-"""Unit-Tests fuer serverseitige Datei-Verarbeitung (Anhaenge).
+"""Unit tests for server-side file processing (attachments).
 
-Der Client laedt die Rohdatei per Multipart-Upload hoch (POST /api/sessions/{sid}/attachments),
-der Server liest/dekodiert sie und expandiert die Referenz beim LLM-Request.
-Nutzt eine echte Datei (tests/fixtures/lorem_ipsum.txt, 20 Zeilen Lorem ipsum).
+The client uploads the raw file via multipart (POST /api/sessions/{sid}/attachments),
+the server reads/decodes it and expands the reference in the LLM request.
+Uses a real file (tests/fixtures/lorem_ipsum.txt, 20 lines of Lorem ipsum).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _mock_llm(monkeypatch):
 
 
 def _wait_generation(client, auth_headers, sid: str, timeout: float = 10.0) -> dict:
-    """Pollt die Session, bis die serverseitige Generierung fertig ist."""
+    """Polls the session until the server-side generation is done."""
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
@@ -129,7 +129,7 @@ def test_read_upload_capped_streams_and_enforces_limit():
 def test_expand_attachment_parts_tolerates_malformed_attachment_id():
     messages = [{"role": "user", "content": [{"type": "text", "text": "hi", "attachment_id": "abc"}]}]
     out = expand_attachment_parts(messages, {})
-    assert out[0]["content"] == "hi"  # rein textuelle Parts werden zu einem String verschmolzen
+    assert out[0]["content"] == "hi"  # purely textual parts are merged into one string
 
 
 def test_expand_attachment_parts_expands_known_attachment_id():
@@ -172,8 +172,8 @@ def test_upload_endpoint_rejects_oversize_and_unknown_session(client, auth_heade
 def test_text_file_reaches_llm_request_untruncated_via_server_processing(client, auth_headers, monkeypatch):
     """Komplette Textdatei (20 Zeilen) landet unverkuerzt im LLM-Request.
 
-    Ablauf wie im Client: Datei hochladen -> Referenz an die Nachricht ->
-    /api/chat -> Server expandiert die Referenz serverseitig.
+    Flow like in the client: upload file -> reference on the message ->
+    /api/chat -> server expands the reference server-side.
     """
     seen = _mock_llm(monkeypatch)
     content = FIXTURE.read_text(encoding="utf-8")
@@ -195,7 +195,7 @@ def test_text_file_reaches_llm_request_untruncated_via_server_processing(client,
     )
     assert res.status_code == 201
 
-    # Payload wie vom Client gebaut (buildChatPayload): Anhang als Referenz-Part
+    # payload as built by the client (buildChatPayload): attachment as a reference part
     message = {
         "role": "user",
         "content": [
@@ -211,8 +211,8 @@ def test_text_file_reaches_llm_request_untruncated_via_server_processing(client,
     assert res.status_code == 202
 
     _wait_generation(client, auth_headers, sid)
-    # Rein textuelle Parts werden zu einem String verschmolzen (422-Regression:
-    # manche LLM-Server verlangen content als String)
+    # Purely textual parts are merged into one string (422 regression:
+    # some LLM servers require content as a string)
     sent = seen["body"]["messages"][0]["content"]
     assert isinstance(sent, str)
     assert sent == f"[Datei: lorem_ipsum.txt]\n{content}\n\nWas steht in der Datei?"
@@ -226,7 +226,7 @@ def test_binary_attachment_sends_note_not_raw_bytes(client, auth_headers, monkey
     raw = b"%PDF-1.4 fake binary \x00\x01\x02"
     att = _upload(client, auth_headers, sid, "doc.pdf", "application/pdf", raw)
     assert att["kind"] == "binary"
-    # Chat-History kommt aus der Session-DB: Nachricht mit Anhang zuerst speichern
+    # chat history comes from the session DB: store the message with attachment first
     res = client.post(
         f"/api/sessions/{sid}/messages",
         json={
@@ -261,7 +261,7 @@ def test_image_attachment_keeps_list_content_with_image_url(client, auth_headers
     )
     att = _upload(client, auth_headers, sid, "bild.png", "image/png", png)
     assert att["kind"] == "image"
-    # Chat-History kommt aus der Session-DB: Nachricht mit Anhang zuerst speichern
+    # chat history comes from the session DB: store the message with attachment first
     res = client.post(
         f"/api/sessions/{sid}/messages",
         json={

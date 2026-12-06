@@ -27,7 +27,7 @@ def _parse_env_bool(value: str) -> bool:
 
 
 def _parse_env_path(value: str) -> Path | None:
-    # env-example schreibt "=None" fuer nicht gesetzte Pfade; "None"/leer = nicht gesetzt
+    # env-example writes "=None" for unset paths; "None"/empty = not set
     v = value.strip()
     if not v or v.lower() == "none":
         return None
@@ -35,14 +35,14 @@ def _parse_env_path(value: str) -> Path | None:
 
 
 class AppConfig(BaseModel):
-    """Alle globalen Variablen der App (Pydantic-Model: Typen + Constraints werden
-    bei jeder Erzeugung geprueft, z. B. Port 1-65535 und positive Byte-Limits).
+    """All global variables of the app (Pydantic model: types + constraints are
+    validated on every creation, e.g. port 1-65535 and positive byte limits).
 
-    Wird beim Programmstart aus den Umgebungsvariablen generiert (load_config) und als
-    App-Config-Datei (JSON) abgelegt; Tests koennen das Objekt direkt
-    uebergeben, ohne auf Systemvariablen zugreifen zu muessen. Bewusst kein
-    BaseSettings: die Umgebung wird nur in load_config explizit gelesen, damit
-    ein uebergebenes Config-Objekt nie von Umgebungsvariablen ueberschrieben wird.
+    Generated at program start from the environment variables (load_config) and stored
+    as app-config file (JSON); tests can pass the object directly without
+    touching system variables. Deliberately no BaseSettings: the environment is
+    only read explicitly in load_config, so a passed config object is never
+    overridden by environment variables.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -66,20 +66,20 @@ class AppConfig(BaseModel):
     max_user_storage_bytes: int = Field(default=DEFAULT_MAX_USER_STORAGE_BYTES, ge=1)
     max_request_bytes: int = Field(default=DEFAULT_MAX_REQUEST_BYTES, ge=1)
     hot_session_ttl_s: float = Field(default=300.0, ge=0)  # In-Memory-Session-State im MessageService
-    sse_heartbeat_s: float = Field(default=15.0, ge=0)  # Ping-Intervall auf dem SSE-Stream (0 = aus)
-    llm_read_timeout_s: float = Field(default=300.0, ge=0)  # Read-Timeout fuer den LLM-Upstream-Stream (0 = keiner)
-    visit_stack_size: int = Field(default=DEFAULT_VISIT_STACK_SIZE, ge=1)  # Page-Visit-Stack pro User/Session
+    sse_heartbeat_s: float = Field(default=15.0, ge=0)  # ping interval on the SSE stream (0 = off)
+    llm_read_timeout_s: float = Field(default=300.0, ge=0)  # read timeout for the LLM upstream stream (0 = none)
+    visit_stack_size: int = Field(default=DEFAULT_VISIT_STACK_SIZE, ge=1)  # page-visit stack per user/session
 
     @model_validator(mode="after")
     def _loopback_allows_private_llm(self) -> "AppConfig":
-        # Loopback-Bind = nur lokal erreichbar, daher private LLM-Ziele ok
+        # loopback bind = only locally reachable, so private LLM targets are ok
         if self.host in LOOPBACK_HOSTS:
             self.allow_private_llm = True
         return self
 
     def to_dict(self) -> dict[str, Any]:
-        # secret und default_api_key werden bewusst NICHT persistiert:
-        # keine Secrets at rest in der app_config.json (liegen in .env/.secret).
+        # secret and default_api_key are deliberately NOT persisted:
+        # no secrets at rest in app_config.json (they live in .env/.secret).
         return {
             "data_dir": str(self.data_dir),
             "users_dir": str(self.users_dir),
@@ -105,7 +105,7 @@ class AppConfig(BaseModel):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AppConfig":
-        # str-Pfade werden vom Model automatisch nach Path koerziert
+        # str paths are coerced to Path by the model automatically
         kwargs = dict(data)
         kwargs.setdefault("secret", "")
         kwargs.setdefault("default_api_key", "")
@@ -115,7 +115,7 @@ class AppConfig(BaseModel):
         return self.app_config_path or self.data_dir / "app_config.json"
 
     def save(self, path: Path | None = None) -> Path:
-        """Schreibt die App-Config als JSON-Datei (Default: <data_dir>/app_config.json)."""
+        """Writes the app config as a JSON file (default: <data_dir>/app_config.json)."""
         target = Path(path) if path else self.config_file()
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
@@ -126,9 +126,9 @@ class AppConfig(BaseModel):
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
-# AppConfig-Feld <- (Env-Variable, Parser). Single Source of Truth fuer das Env-Mapping;
-# jede Env-Variable muss in env-example dokumentiert sein (AGENTS.md Regel 14,
-# wird von tests/test_config.py gegen env-example geprueft).
+# AppConfig field <- (env variable, parser). Single source of truth for the env mapping;
+# every env variable must be documented in env-example (AGENTS.md rule 14,
+# checked by tests/test_config.py against env-example).
 ENV_FIELD_SPEC: dict[str, tuple[str, Callable[[str], Any]]] = {
     "default_llm_host": ("LEANCHAT_LLM_HOST", str),
     "default_llm_port": ("LEANCHAT_LLM_PORT", str),
@@ -164,7 +164,7 @@ def parse_env_text(text: str) -> dict[str, str]:
 
 
 def load_env_file(path: Path) -> dict[str, str]:
-    """Laedt eine .env-Datei in os.environ; bestehende Variablen gewinnen."""
+    """Loads a .env file into os.environ; existing variables win."""
     if not path.exists():
         return {}
     values = parse_env_text(path.read_text(encoding="utf-8"))
@@ -174,14 +174,14 @@ def load_env_file(path: Path) -> dict[str, str]:
 
 
 def ensure_env_file(env_file: Path = ENV_FILE, example: Path = ENV_EXAMPLE) -> Path:
-    """Erzeugt die .env beim ersten Programmstart aus der env-example."""
+    """Creates the .env from env-example on first program start."""
     if not env_file.exists() and example.exists():
         shutil.copyfile(example, env_file)
     return env_file
 
 
 def bootstrap_env() -> Path:
-    """Programmstart: .env falls noetig generieren und laden."""
+    """Program start: generate and load .env if needed."""
     env_file = ensure_env_file()
     load_env_file(env_file)
     return env_file

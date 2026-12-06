@@ -38,7 +38,7 @@ test("normalizeMessage maps server in_context to inContext", () => {
   // Regression: API liefert in_context (snake_case), UI liest inContext
   assert.equal(normalizeMessage({ id: 1, in_context: false }).inContext, false);
   assert.equal(normalizeMessage({ id: 2, in_context: true }).inContext, true);
-  // ohne Server-Feld bleibt der lokale inContext-Wert erhalten
+  // without a server field the local inContext value is kept
   assert.equal(normalizeMessage({ id: 3, inContext: false }).inContext, false);
   assert.equal(normalizeMessage({ id: 4 }).inContext, true);
 });

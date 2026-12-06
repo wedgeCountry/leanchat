@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Rootless e2e-Testumgebung aufsetzen (Details: docs/rootless_install.md).
 #
-# Laedt die Chromium-Systembibliotheken ohne root/sudo per apt-get download
-# nach $LIBS_DIR, richtet fontconfig ein und schreibt die benoetigten
-# Umgebungsvariablen nach $ENV_FILE (sourcen mit: source "$ENV_FILE").
+# Loads the Chromium system libraries without root/sudo via apt-get download
+# into $LIBS_DIR, sets up fontconfig and writes the needed environment
+# variables to $ENV_FILE (source with: source "$ENV_FILE").
 #
-# Voraussetzung: pip install -e ".[dev]" und python3 -m playwright install chromium
+# Prerequisite: pip install -e ".[dev]" and python3 -m playwright install chromium
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

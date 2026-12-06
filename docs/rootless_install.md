@@ -1,40 +1,40 @@
-# Rootless Playwright-Installation (e2e-Tests ohne root)
+# Rootless Playwright installation (e2e tests without root)
 
-Anleitung, um die GUI-e2e-Tests (`pytest -m e2e tests/e2e`) in einer Umgebung
-**ohne root/sudo** auszufuehren: Chromium samt System-Bibliotheken wird per
-`apt-get download` + `dpkg -x` in ein lokales Verzeichnis entpackt und ueber
-`LD_LIBRARY_PATH` bzw. `FONTCONFIG_FILE` eingebunden.
+Instructions for running the GUI e2e tests (`pytest -m e2e tests/e2e`) in an
+environment **without root/sudo**: Chromium plus system libraries are
+downloaded via `apt-get download` + `dpkg -x` into a local directory and
+wired up via `LD_LIBRARY_PATH` resp. `FONTCONFIG_FILE`.
 
-Voraussetzung: Netzwerkzugriff auf PyPI und die apt-Repositories (Debian/Ubuntu).
+Prerequisite: network access to PyPI and the apt repositories (Debian/Ubuntu).
 
-## Schnellweg: Setup-Skript
+## Quick path: setup script
 
 ```bash
 pip install -e ".[dev]"
-python3 -m playwright install chromium   # laedt das Browser-Binary nach ~/.cache/ms-playwright
-./scripts/setup_rootless_e2e.sh          # installiert die Chromium-Libs, idempotent, siehe unten
-. /tmp/e2e-env.sh                         # FONTCONFIG_FILE + LD_LIBRARY_PATH setzen
+python3 -m playwright install chromium   # downloads the browser binary to ~/.cache/ms-playwright
+./scripts/setup_rootless_e2e.sh          # installs the Chromium libs, idempotent, see below
+. /tmp/e2e-env.sh                         # sets FONTCONFIG_FILE + LD_LIBRARY_PATH
 python3 -m pytest -m e2e tests/e2e
 ```
 
-`scripts/setup_rootless_e2e.sh` automatisiert die Schritte 2–3 unten
-(Paket-Download mit Fallback ohne `t64`-Suffix, Entpacken, fontconfig,
-`ldd`-Check auf fehlende Bibliotheken) und schreibt die Env-Vars nach
-`/tmp/e2e-env.sh`. Alle Verzeichnisse sind per Umgebungsvariable
-ueberschreibbar (`LIBS_DIR`, `DEBS_DIR`, `FONTS_CONF`, `ENV_FILE`, ...).
+`scripts/setup_rootless_e2e.sh` automates steps 2–3 below
+(package download with fallback without the `t64` suffix, unpacking, fontconfig,
+`ldd` check for missing libraries) and writes the env vars to
+`/tmp/e2e-env.sh`. All directories are overridable via environment
+variables (`LIBS_DIR`, `DEBS_DIR`, `FONTS_CONF`, `ENV_FILE`, ...).
 
-## 1. Python-Pakete
+## 1. Python packages
 
 ```bash
-pip install -e ".[dev]"   # installiert u. a. pytest, playwright, fastapi, uvicorn
-python3 -m playwright install chromium   # laedt das Browser-Binary nach ~/.cache/ms-playwright
+pip install -e ".[dev]"   # installs pytest, playwright, fastapi, uvicorn, among others
+python3 -m playwright install chromium   # downloads the browser binary to ~/.cache/ms-playwright
 ```
 
-PyPI; `scripts/setup_rootless_e2e.sh` installiert sie ebenfalls (Schritt 0).
+PyPI; `scripts/setup_rootless_e2e.sh` installs them too (step 0).
 
-## 2. System-Bibliotheken ohne root laden
+## 2. Load system libraries without root
 
-apt-Listen und Downloads in benutzerbeschreibbare Verzeichnisse legen:
+Put apt lists and downloads into user-writable directories:
 
 ```bash
 mkdir -p /tmp/apt/lists/partial /tmp/apt/cache/archives/partial /tmp/debs /tmp/libs
@@ -42,8 +42,7 @@ APT_OPTS="-o Dir::State::Lists=/tmp/apt/lists -o Dir::Cache=/tmp/apt/cache -o AP
 apt-get $APT_OPTS update
 ```
 
-Benötigte Pakete herunterladen (bei Debian 13/trixie mit `t64`-Suffix, Paketliste
-bei Bedarf anpassen; ein fehlschlagendes Paket einzeln überspringen):
+Download the required packages (on Debian 13/trixie with the `t64` suffix, adjust the package list if needed; skip a single failing package):
 
 ```bash
 cd /tmp/debs
@@ -61,15 +60,15 @@ done
 for d in *.deb; do dpkg -x "$d" /tmp/libs; done
 ```
 
-Verbleibende fehlende Libraries pruefen:
+Check remaining missing libraries:
 
 ```bash
 LD_LIBRARY_PATH=/tmp/libs/usr/lib/x86_64-linux-gnu \
   ldd ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell \
-  | grep "not found"   # muss leer sein
+  | grep "not found"   # must be empty
 ```
 
-## 3. Fontconfig (sonst crasht der Renderer mit SkFontMgr-FATAL)
+## 3. Fontconfig (otherwise the renderer crashes with SkFontMgr-FATAL)
 
 ```bash
 sed -e 's|/usr/share/fonts|/tmp/libs/usr/share/fonts|g' \
@@ -78,21 +77,21 @@ sed -e 's|/usr/share/fonts|/tmp/libs/usr/share/fonts|g' \
     /tmp/libs/etc/fonts/fonts.conf > /tmp/fonts.conf
 ```
 
-## 4. e2e-Tests ausfuehren
+## 4. Run the e2e tests
 
 ```bash
 cd <repo-root>
-# nach dem Setup-Skript genuegt: . /tmp/e2e-env.sh
+# after the setup script it is enough to: . /tmp/e2e-env.sh
 FONTCONFIG_FILE=/tmp/fonts.conf \
 LD_LIBRARY_PATH=/tmp/libs/usr/lib/x86_64-linux-gnu \
   python3 -m pytest -m e2e tests/e2e
 ```
 
-## Hinweise
+## Notes
 
-- Ohne `FONTCONFIG_FILE` bricht der headless Renderer beim ersten Seitenaufruf
-  mit `FATAL: .../SkFontMgr_FontConfigInterface.cpp:163 Not implemented` ab;
-  `page.fill`/Klicks landen dann nicht im DOM.
-- `playwright install chromium --with-deps` braucht root und schlaegt in
-  rootless-Sandboxes fehl — deshalb der manuelle Weg oben.
-- In normalen CI-Umgebungen mit root genuegt `python3 -m playwright install --with-deps chromium`.
+- Without `FONTCONFIG_FILE` the headless renderer aborts on the first page load
+  with `FATAL: .../SkFontMgr_FontConfigInterface.cpp:163 Not implemented`;
+  `page.fill`/clicks then never land in the DOM.
+- `playwright install chromium --with-deps` needs root and fails in
+  rootless sandboxes — hence the manual path above.
+- In normal CI environments with root, `python3 -m playwright install --with-deps chromium` is enough.

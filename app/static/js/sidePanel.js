@@ -1,10 +1,10 @@
 import { $ } from "./util.js";
 
-// Beim Oeffnen des Side-Panels wird ein eigener History-Eintrag gepusht, damit
-// die Zurueck-Taste des Browsers das Panel schliesst statt die Seite zu verlassen.
-// updateHistory=false nur, wenn im selben Event gleich ein pushState folgt
-// (z. B. Session-Wechsel): history.back() ist asynchron und wuerde mit dem
-// pushState racen und die URL wieder zuruecksetzen.
+// When the side panel opens, its own history entry is pushed so that
+// the browser's back button closes the panel instead of leaving the page.
+// updateHistory=false only when a pushState follows in the same event
+// (e.g. session switch): history.back() is asynchronous and would race with the
+// pushState and reset the URL again.
 export function setSideHidden(hidden, updateHistory = true) {
   const side = $("side");
   const wasHidden = side.classList.contains("hidden");
@@ -19,8 +19,8 @@ export function setSideHidden(hidden, updateHistory = true) {
 
 export function initSidePanelHistory() {
   window.addEventListener("popstate", () => {
-    // Panel offen -> Zurueck schliesst es. Klasse direkt toggeln (nicht ueber
-    // setSideHidden), sonst wuerde der popstate erneut history.back() ausloesen.
+    // Panel open -> back closes it. Toggle the class directly (not via
+    // setSideHidden), otherwise popstate would trigger history.back() again.
     if (!$("side").classList.contains("hidden")) {
       $("side").classList.add("hidden");
     }

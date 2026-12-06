@@ -1,8 +1,8 @@
-"""Unit- und Regression-Tests fuer app/services/chat.py (MessageService).
+"""Unit and regression tests for app/services/chat.py (MessageService).
 
-Regression-Verhalten (README/SPEC): Beim Abbruch einer laufenden Generierung bleibt
-nur der bereits abgeschlossene Block persistiert; der offene (in-flight) Block wird
-verworfen. Die DB wird nicht pro Chunk geoeffnet.
+Regression-Verhalten (README/SPEC): When aborting a running generation,
+only the already completed block remains persisted; the open (in-flight) block is
+discarded. The DB is not opened per chunk.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def test_request_abort_sets_registered_event(svc, user):
 
 
 def test_abort_key_is_scoped_per_user(svc, user):
-    # Single-User-Modus: gleiche Identity, aber andere Session-ID darf nicht mit-abgebrochen werden
+    # Single-User-Mode: same identity, but a different session id must not be aborted along with it
     state = _SessionState([])
     state.generation = asyncio.Event()
     svc._sessions[svc._key(user, "sid-3")] = state
@@ -123,16 +123,16 @@ def test_run_generation_persists_content_reasoning_and_toolcalls(svc, db, user, 
     texts = {(m["role"], m["type"]): m["text"] for m in messages}
     assert texts[("assistant", "reasoning")] == "denke"
     assert texts[("assistant", "message")] == "Hallo Welt"
-    # literale "\n" aus den JSON-String-Literalen werden als echte Umbrueche persistiert
+    # literal "\n" from the JSON string literals are persisted as real line breaks
     assert texts[("assistant", "toolcall")] == "f({\n})"
     assert texts[("assistant", "toolresult")] == "f: 42\nGrad"
     assert svc.is_running(user, sid) is False
 
 
 def test_run_generation_keeps_repeated_block_cycles_separate_with_switch_timestamps(svc, db, user, sid, monkeypatch):
-    """Zwei volle Zyklen (reasoning, toolcall, toolresult, message) in einem Stream:
-    8 eigene Zeilen in Stream-Reihenfolge (keine Akkumulation), jeder Block mit seinem
-    Abschluss-Zeitstempel (ms) beim Typwechsel im Stream."""
+    """Two full cycles (reasoning, toolcall, toolresult, message) in one stream:
+    8 own rows in stream order (no accumulation), each block with its
+    completion timestamp (ms) on type change in the stream."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse(
@@ -168,16 +168,16 @@ def test_run_generation_keeps_repeated_block_cycles_separate_with_switch_timesta
 
 
 def test_toolcall_done_signal_closes_toolcall_block_without_toolresult_row(svc, db, user, sid, monkeypatch):
-    """Signal-Dummy des LLM-Servers ({"tool_results":[{"index":0,"signal":"toolcall_done"}]}):
-    schliesst den offenen Toolcall-Block sofort (Zeile wird persistiert, bevor das echte
-    Toolresult eintrifft), legt aber keinen Toolresult-Block an."""
+    """Signal dummy of the LLM server ({"tool_results":[{"index":0,"signal":"toolcall_done"}]}):
+    closes the open toolcall block immediately (row is persisted before the real
+    tool result arrives), but does not create a toolresult block."""
 
     release = asyncio.Event()
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"tool_calls": [{"index": 0, "function": {"name": "f", "arguments": "{}"}}]})
         yield _sse({"tool_results": [{"index": 0, "signal": "toolcall_done"}]})
-        await release.wait()  # serverseitige Tool-Ausfuehrung: keine Chunks
+        await release.wait()  # server-side tool execution: no Chunks
         yield _sse({"tool_results": [{"index": 0, "name": "f", "result": "42"}]})
         yield _sse({"content": "Antwort"})
 
@@ -185,7 +185,7 @@ def test_toolcall_done_signal_closes_toolcall_block_without_toolresult_row(svc, 
 
     async def main():
         task = asyncio.create_task(svc.generate(user, sid, "http://llm.test/v1", "k", {"messages": []}))
-        await asyncio.sleep(0.5)  # Pause wie bei echter Tool-Ausfuehrung
+        await asyncio.sleep(0.5)  # pause like during real tool execution
         with db.user_db(user) as con:
             during = [(m["type"], m["text"]) for m in dbq.q_get_messages(con, sid) if m["role"] == "assistant"]
         assert during == [("toolcall", "f({})")], f"Toolcall muss vor dem Toolresult persistiert sein: {during}"
@@ -193,22 +193,22 @@ def test_toolcall_done_signal_closes_toolcall_block_without_toolresult_row(svc, 
         await asyncio.wait_for(task, timeout=5)
         with db.user_db(user) as con:
             after = [(m["type"], m["text"]) for m in dbq.q_get_messages(con, sid) if m["role"] == "assistant"]
-        # kein leerer Signal-Block; das echte Toolresult landet in eigener Zeile
+        # no empty signal block; the real tool result lands in its own row
         assert after == [("toolcall", "f({})"), ("toolresult", "f: 42"), ("message", "Antwort")]
 
     asyncio.run(main())
 
 
 def test_abort_discards_inflight_block_and_clears_generating(svc, db, user, sid, monkeypatch):
-    """Abbruch mitten im Stream: bereits abgeschlossene Bloecke bleiben persistiert,
-    der offene (in-flight) Block wird verworfen; kein Fehler-System-Message; generating=0."""
+    """Abort mid-stream: already completed blocks remain persisted,
+    the open (in-flight) block is discarded; no error system message; generating=0."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"reasoning_content": "denke "})  # Block 1
-        yield _sse({"content": "Teil 1 "})  # schliesst Block 1, oeffnet Block 2 (message)
-        # Abbruch wird von aussen angefordert, waehrend der Stream noch laeuft
+        yield _sse({"content": "Teil 1 "})  # closes Block 1, opens Block 2 (message)
+        # Abort is requested from outside while the stream is still running
         svc.request_abort(user, sid)
-        yield _sse({"content": "VERWORFEN"})  # wird verworfen
+        yield _sse({"content": "VERWORFEN"})  # is discarded
         yield "data: [DONE]\n\n"
 
     monkeypatch.setattr("app.services.chat.stream_completion", fake_stream)
@@ -219,9 +219,9 @@ def test_abort_discards_inflight_block_and_clears_generating(svc, db, user, sid,
         messages = dbq.q_get_messages(con, sid)
     assert session["generating"] is False
     assistant = [m for m in messages if m["role"] == "assistant"]
-    # nur der abgeschlossene reasoning-Block ist persistiert; der offene Message-Block nicht
+    # only the completed reasoning block is persisted; the open message block is not
     assert [(m["type"], m["text"]) for m in assistant] == [("reasoning", "denke ")]
-    # Abbruch ist kein Fehler: keine System-Fehlermeldung
+    # Abort is not an error: no system error message
     assert not [m for m in messages if m["role"] == "system"]
     assert svc.is_running(user, sid) is False
     assert svc.request_abort(user, sid) is False
@@ -245,9 +245,9 @@ def test_run_generation_persists_error_event_as_system_message(svc, db, user, si
 
 
 def test_inflight_block_not_persisted_until_block_completes(svc, db, user, sid, monkeypatch):
-    """Performance-Regression: die per-user DB wird nicht pro Chunk geoeffnet/geschrieben.
-    Der offene Block landet erst als eine Zeile mit komplettem Text, wenn der Block
-    abgeschlossen ist (hier: Stream-Ende)."""
+    """Performance-Regression: the per-user DB is not opened/written per chunk.
+    The offene Block lands erst as a Line with komplettem Text, when the Block
+    abgeschlossen is (here: Stream-Ende)."""
     from app.db.database import Database
 
     opens = []
@@ -272,7 +272,7 @@ def test_inflight_block_not_persisted_until_block_completes(svc, db, user, sid, 
 
     async def fake_stream(*args, **kwargs):
         yield 'data: {"choices":[{"delta":{"content":"Teil A "}}]}\n\n'
-        await release.wait()  # kein weiterer Chunk, bis der Test freigibt
+        await release.wait()  # no further chunk until the test releases it
         yield 'data: {"choices":[{"delta":{"content":"Teil B"}}]}\n\n'
         yield "data: [DONE]\n\n"
 
@@ -280,19 +280,19 @@ def test_inflight_block_not_persisted_until_block_completes(svc, db, user, sid, 
 
     async def main():
         task = asyncio.create_task(svc.generate(user, sid, "http://llm.test/v1", "k", {"messages": []}))
-        await asyncio.sleep(0.5)  # laenger als das alte FLUSH_INTERVAL_S (0.25 s)
-        with orig_user_db(db, user) as con:  # am Spy vorbei, damit nur Task-Oeffnen zaehlen
+        await asyncio.sleep(0.5)  # longer than the old FLUSH_INTERVAL_S (0.25 s)
+        with orig_user_db(db, user) as con:  # past the spy, so that only task opens are counted
             assert dbq.q_get_messages(con, sid) == [], "offener Block darf nicht in die DB"
         assert writes == [], f"offener Block darf nicht pro Chunk persistiert werden: {writes}"
         release.set()
         await asyncio.wait_for(task, timeout=5)
         with orig_user_db(db, user) as con:
             texts = [m["text"] for m in dbq.q_get_messages(con, sid) if m["role"] == "assistant"]
-        assert texts == ["Teil A Teil B"]  # eine Zeile, kompletter Text
+        assert texts == ["Teil A Teil B"]  # one row, full text
         assert writes == ["Teil A Teil B"]
 
     asyncio.run(main())
-    # DB-Oeffnen: 1x Hot-State-Load (_hot) + 1x finaler Flush (keine Zwischen-Flushes pro Chunk)
+    # DB-Open: 1x hot state load (_hot) + 1x final flush (no intermediate flushes per chunk)
     assert len(opens) == 2, opens
 
 

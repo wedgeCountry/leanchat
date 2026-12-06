@@ -27,7 +27,7 @@ async def voice_status(
     user: UserIdentity = Depends(get_current_user),
     config: AppConfig = Depends(get_config),
 ) -> dict[str, bool]:
-    """Funktionspruefung des Voice-Companion (STT + TTS ueber /health)."""
+    """Health check of the voice companion (STT + TTS via /health)."""
     available = await check_voice_service(config.voice_base)
     return {"available": available, "stt": available, "tts": available}
 
@@ -39,7 +39,7 @@ async def voice_stt(
     user: UserIdentity = Depends(get_current_user),
     config: AppConfig = Depends(get_config),
 ) -> dict[str, Any]:
-    # UploadTooLarge/VoiceServiceUnavailable/VoiceUpstreamError werden zentral in app/main.py gemappt
+    # UploadTooLarge/VoiceServiceUnavailable/VoiceUpstreamError are mapped centrally in app/main.py
     data = await read_upload_capped(file, config.max_upload_bytes)
     return await transcribe_speech(
         config.voice_base,
@@ -62,8 +62,8 @@ async def voice_tts(
 
 @router.websocket("/stt/stream")
 async def voice_stt_stream(ws: WebSocket, language: str | None = None) -> None:
-    """WS-Proxy zu /v1/stt/stream des Voice-Companions: Streaming-STT mit
-    partial/final-Events, damit der Composer live mitgeschrieben wird."""
+    """WS proxy to /v1/stt/stream of the voice companion: streaming STT with
+    partial/final events, so the composer is written live."""
     get_current_user_ws(ws)
     await ws.accept()
     config: AppConfig = ws.app.state.config

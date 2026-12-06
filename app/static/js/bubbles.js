@@ -11,9 +11,9 @@ const typeLabels = { message: "", toolcall: "Tool-Call", toolresult: "Tool-Resul
 let tmpBubbleSeq = 0;
 
 export function setBubbleMode(b, mode) {
-  // Modus-Wechsel aendert die Bubble-Hoehe sofort; schrumpft sie, clamped der Browser
-  // scrollTop ans neue Maximum (Sprung ans untere Ende). Deshalb scrollTop vorab
-  // merken und nachtraeglich um die Verschiebung der oberen Viewport-Kante korrigieren.
+  // A mode change alters the bubble height immediately; if it shrinks, the browser clamps
+  // scrollTop to the new maximum (jump to the bottom end). Therefore remember scrollTop beforehand
+  // and afterwards correct it by the shift of the upper viewport edge.
   const chat = typeof b.closest === "function" ? b.closest("#chat") : null;
   const prevTop = chat ? chat.scrollTop : 0;
   const prevEdge = chat ? prevTop + (b.getBoundingClientRect().bottom - chat.getBoundingClientRect().top) : 0;
@@ -28,8 +28,8 @@ export function setBubbleMode(b, mode) {
     const shrink = prevH - b.getBoundingClientRect().height; // >0 beim Einklappen
     let shift = 0;
     if (shrink >= 0) {
-      // Die Kollaps-Verschiebung sitzt an der unteren Bubble-Kante: solange die obere
-      // Viewport-Kante innerhalb der (kollabierten) Bubble bleibt, aendert sich nichts.
+      // The collapse shift is at the lower bubble edge: as long as the upper
+      // viewport edge stays inside the (collapsed) bubble, nothing changes.
       shift = Math.min(Math.max(prevTop - (prevEdge - shrink), 0), shrink);
     } else if (prevTop > prevEdge) {
       shift = shrink; // Bubble waechst oberhalb des Viewports -> Inhalt darunter rueckt nach unten
@@ -48,12 +48,12 @@ function renderBubbleBody(b) {
   if (!body) return;
   const mode = b.dataset.mode || "normal";
   const full = b._fullText ?? body.textContent;
-  // Tool-Argumente/-Ergebnisse kommen als JSON-String-Literale und behalten
-  // literale "\n" - fuer die Anzeige und Zeilen-Kuerzung als echte Umbrueche behandeln
+  // Tool arguments/results arrive as JSON string literals and keep
+  // literal "\n" - treat as real line breaks for display and line clamping
   const display =
     b.dataset.type === "toolcall" || b.dataset.type === "toolresult" ? full.replace(/\\n/g, "\n") : full;
   body.textContent = clampText(display, mode);
-  // GUI-basiert gekuerzt, wenn der gerenderte Inhalt die Zeilenkappe
+  // GUI-based clamping when the rendered content exceeds the line cap
   // (CSS line-clamp) ueberschreitet - unabhaengig von Textzeilenumbruechen
   const clipped = body.scrollHeight > body.clientHeight + 1;
   body.classList.toggle("clamped", clipped || isClamped(display, mode));
@@ -70,8 +70,8 @@ export function bubbleEl(m, handlers = {}, opts = {}) {
   b.dataset.type = m.type;
   if (m.id != null) b.dataset.msgId = String(m.id);
   b.className = `bubble ${m.role} ${m.type}`;
-  // opts.mode: beim Stream-Ende wird die Live-Bubble (id=null) persistiert (msg-<id>)
-  // und dafuer neu gebaut - renderChat reicht den aktuell gewaehlten Expand-Modus durch
+  // opts.mode: at stream end the live bubble (id=null) is persisted (msg-<id>)
+  // and rebuilt for that - renderChat passes through the currently selected expand mode
   const mode = BUBBLE_MODES.includes(opts.mode) ? opts.mode : defaultBubbleMode(m.type);
   b.classList.add(mode);
   b.dataset.mode = mode;
@@ -80,8 +80,8 @@ export function bubbleEl(m, handlers = {}, opts = {}) {
   const showChk = isBubbleContextToggleable(m, state.settings);
   const showDel = isBubbleDeletable(state.settings);
   const showTts = bubbleShowTts();
-  // Edit/Resend existieren fuer ALLE User-Messages im DOM (nur per display sichtbar), damit
-  // sie nach dem Loeschen der letzten User-Message an der neuen letzten Bubble sofort da sind
+  // Edit/resend exist for ALL user messages in the DOM (only visible via display), so that
+  // after deleting the last user message they are immediately there on the new last bubble
   const canEditResend = m.role === "user" && m.type === "message";
   const showResend = canEditResend && opts.showResend === true;
   const showEdit = canEditResend && opts.showEdit === true;
@@ -109,9 +109,9 @@ export function bubbleEl(m, handlers = {}, opts = {}) {
   const body = b.querySelector(".bubbleBody");
   if (body)
     body.addEventListener("click", () => {
-      // Klick auf gekuerzten Text ([...]) schaltet wie der Chevron weiter. Im Minimalismus auf
+      // Click on clamped text ([...]) cycles like the chevron. In minimalism on
       // Touch-Geraeten uebernimmt stattdessen onBubbleTap in chat.js jeden Tap (jede Bubble,
-      // nicht nur gekuerzte) und achtet dabei auf Doppel-Tap (Kontextmenue) und Scroll-Gesten.
+      // (not only clamped ones) and watches for double-tap (context menu) and scroll gestures.
       if (isToolbarMinimal(state.settings) && !isFinePointer()) return; // Touch: Doppel-Tap/Tap behandelt onBubbleTap in chat.js
       if (body.classList.contains("clamped")) setBubbleMode(b, nextBubbleMode(b.dataset.mode || "normal", b._normalTruncated));
     });
@@ -146,7 +146,7 @@ function wireDelButton(b, del) {
   del.onclick = () => b._handlers?.onDelete?.(b._msg);
 }
 
-// Bubble-Text in die Zwischenablage (Toolbar-Button und Kontextmenue); true bei Erfolg
+// bubble text to the clipboard (toolbar button and context menu); true on success
 export async function copyBubbleText(b) {
   const text = b._msg?.text || "";
   try {
@@ -163,7 +163,7 @@ export async function copyBubbleText(b) {
   return true;
 }
 
-// Loeschen-Button (Muelleimer) folgt dem Setting auch bei wiederverwendeten Bubbles
+// delete button (trash icon) follows the setting even for reused bubbles
 export function syncBubbleDelete(b) {
   const show = isBubbleDeletable(state.settings);
   let del = b.querySelector(".delBtn");

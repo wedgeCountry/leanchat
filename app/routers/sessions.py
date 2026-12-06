@@ -53,7 +53,7 @@ async def get_session_manifest(
     user: UserIdentity = Depends(get_current_user),
     service: MessageService = Depends(get_message_service),
 ) -> SessionManifestOut:
-    """Leichtes Sync-Manifest (id, ts, generating pro Message) fuer den Poll - ohne Message-Inhalte."""
+    """Lightweight sync manifest (id, ts, generating per message) for the poll - without message content."""
     man = await service.manifest(user, sid)
     if man is None:
         raise SessionNotFound(sid)
@@ -109,7 +109,7 @@ async def get_generating_message(
     store: UserStoreProtocol = Depends(get_store),
     service: MessageService = Depends(get_message_service),
 ) -> LiveMessageOut:
-    """Aktueller offener Stream-Block der laufenden Generierung (Poll-Fallback ohne SSE)."""
+    """Current open stream block of the running generation (poll fallback without SSE)."""
     if not await store.session_exists(user, sid):
         raise SessionNotFound(sid)
     live = service.live_message(user, sid)
@@ -126,7 +126,7 @@ async def get_message(
     user: UserIdentity = Depends(get_current_user),
     store: UserStoreProtocol = Depends(get_store),
 ) -> MessageOut:
-    """Einzelne persistierte Message (Delta-Sync: nur bei divergierendem ts nachladen)."""
+    """Single persisted message (delta sync: only re-fetch when ts diverges)."""
     msg = await store.get_message(user, sid, mid)
     if msg is None:
         raise HTTPException(status_code=404, detail="Nachricht nicht gefunden")
@@ -140,7 +140,7 @@ async def add_message(
     user: UserIdentity = Depends(get_current_user),
     service: MessageService = Depends(get_message_service),
 ) -> MessageOut:
-    # Schreib-Funnel: In-Memory-Messages des Service zuerst, dann persistiert (write-through)
+    # Write funnel: in-memory messages of the service first, then persisted (write-through)
     stored = await service.add_message(user, sid, msg)
     return MessageOut.model_validate(stored.model_dump())
 
@@ -169,8 +169,8 @@ async def delete_messages_after(
     user: UserIdentity = Depends(get_current_user),
     service: MessageService = Depends(get_message_service),
 ) -> None:
-    """Loescht alle Nachrichten der Session, die nach der Nachricht ``mid`` liegen
-    (z. B. Antworten des Assistenten beim Bearbeiten einer Nutzernachricht)."""
+    """Deletes all messages of the session that come after message ``mid``
+    (e.g. assistant answers when editing a user message)."""
     await service.delete_messages_after(user, sid, mid)
 
 
@@ -182,9 +182,9 @@ async def add_attachment(
     store: UserStoreProtocol = Depends(get_store),
     config: AppConfig = Depends(get_config),
 ) -> AttachmentOut:
-    """Laedt eine Datei per Multipart-Upload (Rohdaten, kein Base64-in-JSON) hoch;
-    das Lesen/Dekodieren passiert serverseitig."""
-    # UploadTooLarge/SessionNotFound/AttachmentQuotaExceeded werden zentral in app/main.py gemappt
+    """Uploads a file via multipart (raw data, no base64-in-JSON);
+    reading/decoding happens server-side."""
+    # UploadTooLarge/SessionNotFound/AttachmentQuotaExceeded are mapped centrally in app/main.py
     raw = await read_upload_capped(file, config.max_upload_bytes)
     processed = process_upload(file.filename or "datei", file.content_type or "", raw, max_bytes=config.max_upload_bytes)
     stored = await store.add_attachment(user, sid, processed, raw_size=len(raw), max_total_bytes=config.max_user_storage_bytes)

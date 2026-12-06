@@ -1,133 +1,133 @@
-# LeanChat – Spezifikation
+# LeanChat – Specification
 
-Eine schlanke, eigenständige Chat-Oberfläche für OpenAI-kompatible Endpunkte. Alternative zu OpenWebUI, bewusst minimalistisch gehalten.
+A lean, standalone chat interface for OpenAI-compatible endpoints. An alternative to OpenWebUI, deliberately kept minimalist.
 
-## 1. Ziele und Nicht-Ziele
+## 1. Goals and non-goals
 
-**Ziele**
+**Goals**
 
-- Schlankes Chat-Frontend (statische ES-Module ohne Build-Schritt) mit FastAPI-Backend und verschlüsselten per-user SQLite-Dateien (siehe docs/architecture.md)
-- Serverseitige Generierung von OpenAI-kompatiblen Endpunkten (`/v1/chat/completions`, SSE); der Client pollt den persistierten Stand
-- Elegantes, minimalistisches Design mit hellem und dunklem Theme (Standard: hell)
-- Sessions mit klaren, minimalen Interaktionsmöglichkeiten
+- Lean chat frontend (static ES modules without a build step) with a FastAPI backend and encrypted per-user SQLite files (see docs/architecture.md)
+- Server-side generation against OpenAI-compatible endpoints (`/v1/chat/completions`, SSE); the client polls the persisted state
+- Elegant, minimalist design with light and dark theme (default: light)
+- Sessions with clear, minimal interaction options
 
-**Nicht-Ziele**
+**Non-goals**
 
-- Multi-User-Verwaltung, Admin-Oberflächen, Modell-Browsing, Prompt-Bibliotheken, RAG, Plugins
+- Multi-user management, admin UI, model browsing, prompt libraries, RAG, plugins
 
 ## 2. Layout
 
-### 2.1 Header (schmal)
+### 2.1 Header (narrow)
 
-- Links: Symbol zum Ein-/Ausklappen des Side-Panels (Hamburger/Panel-Icon)
-- Mitte: Titel der App / Name der aktiven Session (optional)
-- Rechts: Burger-Menü mit:
-  - **Einstellungen** – öffnet den Settings-Dialog
-  - **Logout** – leert lokalen Zustand (API-Schlüssel, Sessions) und bestätigt
+- Left: icon to expand/collapse the side panel (hamburger/panel icon)
+- Center: app title / name of the active session (optional)
+- Right: burger menu with:
+  - **Settings** – opens the settings dialog
+  - **Logout** – clears local state (API key, sessions) and confirms
 
-### 2.2 Side-Panel (einklappbar)
+### 2.2 Side panel (collapsible)
 
-- Beim App-Start (erstmalig und nach Refresh) ist das Side-Panel eingeklappt; existiert noch keine Session, wird automatisch eine neue Session angelegt und geoeffnet
-- Liste von Sessions als chronologisch sortierte Tiles (neueste zuerst)
-  - **Plus-Symbol**: Datei anhaengen (Datei-Dialog; die Rohdatei wird an den Server hochgeladen, serverseitig gelesen/dekodiert und als Text-/Bildinhalt in den LLM-Request eingebettet)
-- Jedes Session-Tile enthält:
-  - Session-Name (Klick: Session öffnen)
-  - Stift-Symbol: Namen inline editieren (Enter bestätigt, Esc bricht ab)
-  - Mülleimer-Symbol: Session löschen (mit Bestätigung)
-- Am unteren Rand bzw. im Panel: **X-Symbol** zum Abbrechen eines laufenden Generierungsprozesses (nur aktiv, wenn Streaming läuft)
+- On app start (first time and after refresh) the side panel is collapsed; if no session exists yet, a new session is created and opened automatically
+- List of sessions as chronologically sorted tiles (newest first)
+  - **Plus icon**: attach file (file dialog; the raw file is uploaded to the server, read/decoded server-side and embedded as text/image content in the LLM request)
+- Each session tile contains:
+  - Session name (click: open session)
+  - Pen icon: edit name inline (Enter confirms, Esc cancels)
+  - Trash icon: delete session (with confirmation)
+- At the bottom edge resp. in the panel: **X icon** to abort a running generation process (only active while streaming)
 
-### 2.3 Hauptpanel (Chat)
+### 2.3 Main panel (chat)
 
-- Schmale, auf den Chat fokussierte Oberfläche
-- Nachrichten-Bubbles: Assistent links, Nutzer rechts (System-Nachrichten neutral/mittig oder links mit Label)
-- Unten: Eingabefenster (Chat-Composer) mit:
-  - Mehrzeiligem Textfeld (Enter sendet, Shift+Enter = Zeilenumbruch)
-  - **Senden-Button** (Pfeil-Symbol)
-  - **Plus-Symbol**: Datei anhaengen (Datei-Dialog; die Rohdatei wird an den Server hochgeladen, serverseitig gelesen/dekodiert und als Text-/Bildinhalt in den LLM-Request eingebettet)
-  - **Kamera-Symbol**: Foto aufnehmen (`<input type="file" accept="image/*" capture="environment">`, primär für Mobilgeräte)
-  - **Mikro-Symbol**: Nachricht diktieren (Web Speech API `SpeechRecognition`, falls verfügbar; sonst ausgeblendet/deaktiviert)
-  - **X-Symbol** (ersetzt Senden-Button während des Streamings): aktuelle Generierung abbrechen
-  - **Entwurf pro Session**: der ungesendete Composer-Text wird pro Session im `localStorage` (`leanchat.drafts`) persistiert — Session-Wechsel lädt den Entwurf der Ziel-Session (kein Übertrag in die andere Session), Rückkehr stellt den eigenen Entwurf wieder her, Senden löscht den Entwurf der Session; beim Löschen einer Session wird ihr Entwurf entfernt
-- Zusammenspiel Sprache (STT/TTS): Läuft die Wiedergabe (Speaker-Button einer Bubble), wird eine Aufnahme unterdrückt; startet die Wiedergabe während einer Aufnahme, stoppt die Aufnahme (Puffer wird verworfen); **Senden** stoppt die Aufnahme, leert die Chat-Zeile und verwirft den Aufnahme-Puffer; erneuter Klick auf den Speaker-Button stoppt die Wiedergabe
+- Narrow, chat-focused surface
+- Message bubbles: assistant left, user right (system messages neutral/centered or left with label)
+- Bottom: input area (chat composer) with:
+  - Multi-line text field (Enter sends, Shift+Enter = line break)
+  - **Send button** (arrow icon)
+  - **Plus icon**: attach file (file dialog; the raw file is uploaded to the server, read/decoded server-side and embedded as text/image content in the LLM request)
+  - **Camera icon**: take a photo (`<input type="file" accept="image/*" capture="environment">`, primarily for mobile devices)
+  - **Microphone icon**: dictate a message (Web Speech API `SpeechRecognition`, if available; otherwise hidden/disabled)
+  - **X icon** (replaces the send button during streaming): abort the current generation
+  - **Draft per session**: the unsent composer text is persisted per session in `localStorage` (`leanchat.drafts`) — switching sessions loads the draft of the target session (no transfer to the other session), returning restores your own draft, sending clears the session's draft; deleting a session removes its draft
+- Speech (STT/TTS) interplay: while playback is running (speaker button of a bubble), recording is suppressed; if playback starts during a recording, the recording stops (buffer discarded); **Send** stops the recording, clears the chat line and discards the recording buffer; clicking the speaker button again stops playback
 
-### 2.4 Embed-Modus
+### 2.4 Embed mode
 
-- `?embed=1` an `/` oder `/s/<id>`: Klasse `embed` auf `<html>` blendet Header und Side-Panel aus (`app/static/js/embed.js`, `app/static/css/base.css`) – nur Hauptpanel (Chat) und Composer bleiben sichtbar, für die Einbettung in andere Apps (WebView/iframe)
-- Serverseitig gilt für diese App-Seiten kein `X-Frame-Options: DENY`, CSP mit `frame-ancestors *` (`app/main.py`); `/api/*` bleibt unverändert DENY
+- `?embed=1` on `/` or `/s/<id>`: class `embed` on `<html>` hides header and side panel (`app/static/js/embed.js`, `app/static/css/base.css`) – only the main panel (chat) and composer remain visible, for embedding into other apps (WebView/iframe)
+- Server-side, these app pages get no `X-Frame-Options: DENY`, CSP with `frame-ancestors *` (`app/main.py`); `/api/*` stays DENY unchanged
 
-## 3. Message-Bubbles
+## 3. Message bubbles
 
-Eigenschaften je Bubble:
+Properties per bubble:
 
-| Eigenschaft | Beschreibung |
+| Property | Description |
 | --- | --- |
-| Text | Nachrichteninhalt, bei Markdown einfache Formatierung optional |
-| Rolle | `user`, `assistant`, `system` |
-| Typ | `message`, `toolcall`, `reasoning` (Thinking), `toolresult` (Tool-Ergebnis) |
-| Sortierung | chronologisch nach Zeitstempel (ms-Aufloesung: jeder Stream-Block erhaelt beim Typwechsel im LLM-Stream seinen Abschluss-Zeitstempel als `created_at`); bei Gleichstand nach Turn (jede User-Message eroeffnet einen neuen Turn); innerhalb eines Turns: Reasoning/Toolcall/Toolresult vor der finalen Assistant-Message, Toolcall vor Toolresult, sonst Einfuegereihenfolge (id) |
-| Dreistufig ausklappbar | Toggle in der Kopfzeile wechselt zyklisch: `normal` (max. 10 **gerenderte GUI-Zeilen** via CSS line-clamp, Rest hinter `[...]`), `full` (kompletter Text), `collapsed` (genau **1 gerenderte GUI-Zeile**, auch bei langer umgebrochener Zeile); Standard: `message` = normal, alle anderen Typen (`reasoning`, `toolcall`, Tool-Ergebnisse) = collapsed; im Modus `full` sitzt unten rechts in der Bubble ein Einklapp-Button, der direkt auf `collapsed` wechselt. Ist die Bubble in `normal` nicht gekuerzt (weder per CSS line-clamp abgeschnitten noch mit `[...]`), ist `full` identisch mit `normal` — Toggle und Tap springen dann direkt von `normal` auf `collapsed`; von `collapsed` geht es immer auf `normal`. Im Minimalismus auf Touch-Geraeten wechselt stattdessen ein **einfacher Tap** auf die Bubble zyklisch (`normal` → `full` → `collapsed` → `normal` bzw. bei ungekuerzter Bubble `normal` → `collapsed` → `normal`, Scroll-Gesten nicht); auf Touch gibt es zwei Menues: der **Langdruck** oeffnet das native Systemmenue (inkl. Textauswahl), der **Doppel-Tap** oeffnet das App-Kontextmenue als eigene Aktion (ohne Modus-Wechsel; Tap/Doppel-Tap auf eine andere Bubble schliesst das offene Menue) |
-| Mindestzeilenanzahl | Bubbles behalten eine Mindesthöhe, damit kurze Nachrichten das Layout nicht springen lassen |
-| Kopieren | Kopier-Symbol kopiert den Inhalt in die Zwischenablage (`navigator.clipboard`; bei Fehler Fehlermeldung) |
-| Textauswahl | normale Textauswahl (Ziehen/Langdruck) bleibt nativ; **Select-All** innerhalb einer Bubble selektiert dagegen nur den Bubble-Text, nicht die ganze App (`initBubbleSelectAll` in `app/static/js/chat.js`: Ctrl/Cmd+A und `selectall`-Event werden per `preventDefault` auf die Bubble begrenzt; das native „Alles auswählen“ des Android-Systemmenues/WebView feuert kein zuverlaessig cancelbares `selectall`-Event, sondern setzt eine dokumentweite Auswahl, die im `selectionchange` auf die zuletzt per pointerdown beruehrte Bubble zurueckbegrenzt wird); in Eingabefeldern (Composer, Overlays) bleibt das native Select-All des Feldes erhalten |
-| Bearbeiten | Stift-Symbol nur auf der letzten Nutzernachricht: Overlay-Modal im User-Bubble-Stil, breiter/standardisiert (Textarea plus **Senden**- und **Abbrechen**-Buttons; Enter sendet, Esc bricht ab); beim Senden wird die Nachricht per `PATCH` aktualisiert, alle Nachrichten danach per `DELETE /api/sessions/{id}/messages/after/{mid}` gelöscht und die Antwort neu generiert; Abbrechen ändert nichts |
-| Erneut senden | Refresh-Symbol nur auf der letzten Nutzernachricht: dasselbe wie **Bearbeiten ohne Textänderung** – die Nachricht wird per `PATCH` unverändert übernommen, alle Nachrichten danach gelöscht und die Antwort neu generiert |
-| Vorlesen | Audio-Symbol: Vorlesen per `speechSynthesis`/Voice Companion, erneuter Klick stoppt die Wiedergabe (ohne Fehlermeldung); Wiedergabe stoppt eine laufende Aufnahme und unterdrückt den Aufnahme-Start. Im Minimalismus stoppt stattdessen ein **Doppel-Tap/Doppelklick** auf eine Bubble bzw. die **Esc-Taste** die laufende Wiedergabe (dann kein Kontextmenue, kein Expand-Wechsel); der einfache Tap/Klick bleibt reiner Expand-Wechsel, der Doppel-Tap oeffnet ohne laufende Wiedergabe weiterhin nur das Kontextmenue |
-| Kontext-Checkbox | Rechts oben auf allen Bubble-Typen außer `reasoning` (also auch `toolcall`/`toolresult`); legt fest, ob die Nachricht beim nächsten Request im `messages`-Array mitgesendet wird |
-| Löschen | Mülleimer-Symbol entfernt die Nachricht aus der Session |
+| Text | message content, simple Markdown formatting optional for Markdown |
+| Role | `user`, `assistant`, `system` |
+| Type | `message`, `toolcall`, `reasoning` (thinking), `toolresult` (tool result) |
+| Sorting | chronological by timestamp (ms resolution: each stream block gets its completion timestamp as `created_at` on type switch in the LLM stream); on ties by turn (each user message opens a new turn); within a turn: reasoning/toolcall/toolresult before the final assistant message, toolcall before toolresult, otherwise insertion order (id) |
+| Three-stage expandable | toggle in the header row cycles: `normal` (max. 10 **rendered GUI lines** via CSS line-clamp, rest behind `[...]`), `full` (complete text), `collapsed` (exactly **1 rendered GUI line**, even for long wrapped lines); default: `message` = normal, all other types (`reasoning`, `toolcall`, tool results) = collapsed; in `full` mode a collapse button sits at the bottom right of the bubble and switches directly to `collapsed`. If the bubble in `normal` is not truncated (neither cut by CSS line-clamp nor with `[...]`), `full` is identical to `normal` — toggle and tap then jump directly from `normal` to `collapsed`; from `collapsed` it always goes to `normal`. In minimalism mode on touch devices, a **single tap** on the bubble cycles instead (`normal` → `full` → `collapsed` → `normal`, or for an untruncated bubble `normal` → `collapsed` → `normal`, scroll gestures excluded); on touch there are two menus: **long press** opens the native system menu (incl. text selection), **double tap** opens the app context menu as its own action (without mode switch; tap/double-tap on another bubble closes the open menu) |
+| Minimum line count | bubbles keep a minimum height so short messages don't make the layout jump |
+| Copy | copy icon copies the content to the clipboard (`navigator.clipboard`; on failure an error message) |
+| Text selection | normal text selection (drag/long press) stays native; **select-all** within a bubble, however, selects only the bubble text, not the whole app (`initBubbleSelectAll` in `app/static/js/chat.js`: Ctrl/Cmd+A and the `selectall` event are `preventDefault`-ed to the bubble; the native "select all" of the Android system menu/WebView does not fire a reliably cancelable `selectall` event but sets a document-wide selection, which is re-restricted in `selectionchange` to the bubble last touched via pointerdown); in input fields (composer, overlays) the field's native select-all is preserved |
+| Edit | pen icon only on the last user message: overlay modal in user-bubble style, wider/standardized (textarea plus **Send** and **Cancel** buttons; Enter sends, Esc cancels); on send the message is updated via `PATCH`, all messages after it are deleted via `DELETE /api/sessions/{id}/messages/after/{mid}` and the answer is regenerated; cancel changes nothing |
+| Resend | refresh icon only on the last user message: same as **edit without text change** – the message is re-sent unchanged via `PATCH`, all messages after it are deleted and the answer is regenerated |
+| Read aloud | audio icon: read aloud via `speechSynthesis`/voice companion, clicking again stops playback (without an error message); playback stops a running recording and suppresses recording start. In minimalism mode, a **double tap/click** on a bubble or the **Esc key** stops the running playback instead (then no context menu, no expand switch); the single tap/click remains a pure expand switch, double tap without running playback still only opens the context menu |
+| Context checkbox | top right on all bubble types except `reasoning` (so also `toolcall`/`toolresult`); determines whether the message is included in the `messages` array of the next request |
+| Delete | trash icon removes the message from the session |
 
-Darstellung nach Typ:
+Rendering by type:
 
-- **message**: normale Bubble mit Text
-- **reasoning/thinking**: schlichter, gedämpfter Stil, Label „Thinking", mitkimmt optional ins `reasoning`-Feld bzw. wird nicht gesendet
-- **toolcall**: monospace, zeigt Werkzeugnamen und Argumente (falls vom Endpunkt geliefert)
-- **toolresult**: monospace, zeigt das Tool-Ergebnis (`name: result`, falls Name geliefert), startet eingeklappt
-- bei `toolcall`/`toolresult` werden literale `\n` (aus JSON-String-Literalen) als echte Zeilenumbrueche angezeigt und zaehlen bei der Kuerzung (`collapsed` = 1 Zeile + `[...]`)
+- **message**: normal bubble with text
+- **reasoning/thinking**: plainer, dimmed style, label "Thinking", optionally included in the `reasoning` field resp. not sent
+- **toolcall**: monospace, shows tool name and arguments (if provided by the endpoint)
+- **toolresult**: monospace, shows the tool result (`name: result`, if name provided), starts collapsed
+- for `toolcall`/`toolresult`, literal `\n` (from JSON string literals) are rendered as real line breaks and count towards truncation (`collapsed` = 1 line + `[...]`)
 
-## 4. Generierung und Fortschritt
+## 4. Generation and progress
 
-- Die Generierung läuft **serverseitig** in einer Hintergrund-Task (`POST /api/chat` → `202`); das Session-Feld `generating` signalisiert den laufenden Stand. Persistiert wird **blockweise, nicht chunk-weise**: die per-user DB wird nicht pro Chunk entschlüsselt — ein Block wird erst als eigene Message-Zeile geschrieben, wenn er im Stream abgeschlossen ist (Typwechsel bzw. Stream-Ende; ein DB-Öffnen pro Block plus ein finales); der offene Block bleibt im Speicher und wird bei Abort/Fehler verworfen
-- Der Client erhaelt die Live-Daten **ausschliesslich ueber die Service-Layer**: SSE-Stream `GET /api/chat/stream/{sid}` aus dem In-Memory-Zustand des MessageService — initialer `state`-Voll-Snapshot (seq + volle Message-Liste, Live-Messages mit `id: null`) und bei Mutationen, waehrend der Generierung pro Chunk nur `chunk`-Events mit den neuen Fragmenten, dann `done`/`idle`; als Live-Overlay gerendert. Alle Mutationen laufen serverseitig als Schreib-Funnel ueber den Service (erst In-Memory, dann persistiert — write-through). Zusaetzlich pollt der Client **nur solange die aktive Session generiert** leichtgewichtig: `GET /api/sessions/{sid}/manifest` (`(id, ts, generating)` pro Message, Live-Block als `generating: true`), nur divergierende Messages werden einzeln via `GET /api/sessions/{sid}/messages/{mid}` nachgeladen; ohne SSE-Stream der Live-Block via `GET /api/sessions/{sid}/messages/generating`. Der volle Stand (`GET /api/sessions/{id}`) wird nur bei Session-Wechsel/erstem Laden geholt — der Poll bleibt Quelle der Wahrheit und ueberschreibt das Overlay (live im Vordergrund, nach App-Wechsel/Re-Attach per `visibilitychange`/`pageshow` sofort). Details: `docs/bandwidth_efficient_sync.md`
-- Client-seitige Mutationen (Senden, Bearbeiten/Erneut senden, Löschen, Kontext-Checkbox) werden nach erfolgreicher Endpoint-Antwort lokal auf die gecachte History der aktiven Session angewendet (keyed by message id, `state.messages` in `state.js`); das Session-Detail wird nur noch bei Session-Wechsel und per Poll geladen. Ausnahme Senden: die eigene Nachricht wird optimistisch sofort als Live-Message (`id: null`) gerendert und der Composer geleert, bevor Upload/Persist/`POST /api/chat` durchlaufen; nach der Server-Antwort wird die Live-Message durch die persistierte ersetzt, bei Fehler Rollback (Text + Anhänge zurück in den Composer), und die Session-Liste wird parallel zur Generierung neu geladen — der Poll bleibt Quelle der Wahrheit und überschreibt den lokalen Stand
-- `delta.content` landet in der Assistant-Message, `delta.reasoning_content` / `reasoning` in einer separaten Thinking-Bubble, `tool_calls` als Toolcall-Bubbles, `tool_results` als Toolresult-Bubbles — serverseitig persistiert; **jeder Block-Folge im Stream (z. B. Reasoning → Toolcall → Toolresult → Message → Reasoning → …) wird eine eigene Message-Zeile** zugewiesen (keine Akkumulation ueber den Stream), mit Abschluss-Zeitstempel (ms) beim Typwechsel bzw. am Stream-Ende; ein `tool_results`-Item mit `signal`-Feld (z. B. `"toolcall_done"`) ist ein reines Signal des LLM-Servers: es schliesst den offenen Block (Toolcall-Bubble wird vor dem Tool-Ergebnis sichtbar), erzeugt aber keine eigene Toolresult-Zeile
-- Anzeige-Settings (`show_reasoning`, `show_tool_output`) sind reine Render-Einstellungen des Clients (`visibility.js`): der LLM-Response-Stream wird serverseitig nie gefiltert und Reasoning/Toolcalls/Toolresults werden immer persistiert — abgewählte Anzeige löscht nichts aus der DB, Wiedereinblenden zeigt die persistierten Bubbles sofort wieder
-- Die Chat-History wird **serverseitig aus der Session-DB** gebaut (`build_llm_context`, `LlmContext`): System-Prompt zuerst, dann Nachrichten in Reihenfolge; Toolcalls als `assistant`-Message mit `tool_calls`, Tool-Ergebnisse als gepaarte `tool`-Message (`tool_call_id`) — das Modell kann so Tool-Calls von normalem Text unterscheiden; Nachrichten mit `in_context=false` (z. B. Reasoning, Fehler) werden nicht gesendet. **Alle Toolcalls einer Gruppe (z. B. parallele Toolcalls eines Deep-Research-Schritts) landen in einem einzigen `assistant`-Message, direkt gefolgt von ihren `tool`-Messages; unvollstaendige Paare (Toolcall ohne Toolresult, z. B. per Kontext-Checkbox abgewahlt) werden ganz verworfen**, damit das Request gegenueber strikten LLM-Servern gueltig bleibt (sonst 422 bzw. das Modell sieht die Tool-Ergebnisse nicht). Zwei weitere 422-Fallen strikter Server werden vermieden: reine tool_call-Messages senden `content: ""` (leerer String statt null/fehlendem Feld — passiert jedes Pydantic-Modell), und die tool_calls werden in eine unmittelbar vorausgehende assistant-Content-Message gemergt (keine zwei `assistant`-Messages hintereinander)
-- Leerer System-Prompt: keine System-Bubble im Chat und keine leere `system`-Message im LLM-Request (sonst HTTP 422 vom LLM) — gilt auch für Whitespace-only; eine Session-System-Message mit identischem Text wie der Settings-Prompt wird weder doppelt gerendert noch doppelt gesendet
-- Während der Generierung: dezente **Progress-Anzeige** (Ladebalken), angesteuert über das serverseitige `generating`-Flag
-- Abbrechen per X-Symbol (Header/Side-Panel und Composer) via `POST /api/chat/abort`: das Abort-Event wird in der Generierungs-Task gegen den Upstream-Read geracet, die LLM-Verbindung wird sofort geschlossen (auch wenn keine Chunks mehr eintreffen); die bis dahin generierte Antwort bleibt in der Session erhalten
-- Abbrechen setzt `generating` serverseitig auf 0 — sofort im Endpoint, wenn keine Generierungs-Task läuft (verwaistes Flag, z. B. nach Server-Neustart mitten im Stream), sonst beim finalen Flush der Task; ein verwaistes `generating`-Flag wird außerdem beim nächsten `POST /api/chat` im Service unter dem Session-Lock geheilt (dort läuft sicher keine Task) — der nächste Start liefert dann nicht endlos 409, und der Client persistiert für 409 kein Fehler-Bubble, sondern hängt sich an den laufenden Stream; der Client zeigt den Abbrechen-Button statt des Senden-Buttons, solange die aktive Session `generating=1` meldet (auch nach Reload)
+- Generation runs **server-side** in a background task (`POST /api/chat` → `202`); the session field `generating` signals the running state. Persistence is **block-wise, not chunk-wise**: the per-user DB is not decrypted per chunk — a block is only written as its own message row once it is complete in the stream (type switch or stream end; one DB open per block plus one final); the open block stays in memory and is discarded on abort/error
+- The client receives live data **exclusively via the service layer**: SSE stream `GET /api/chat/stream/{sid}` from the in-memory state of the MessageService — initial `state` full snapshot (seq + full message list, live messages with `id: null`) and on mutations, during generation only `chunk` events with the new fragments per chunk, then `done`/`idle`; rendered as a live overlay. All mutations run server-side as a write funnel through the service (memory first, then persisted — write-through). Additionally the client polls **only while the active session is generating**, lightweight: `GET /api/sessions/{sid}/manifest` (`(id, ts, generating)` per message, live block as `generating: true`), only divergent messages are re-fetched individually via `GET /api/sessions/{sid}/messages/{mid}`; without an SSE stream the live block via `GET /api/sessions/{sid}/messages/generating`. The full state (`GET /api/sessions/{id}`) is fetched only on session switch/first load — the poll remains the source of truth and overwrites the overlay (live in the foreground, immediately after app switch/re-attach via `visibilitychange`/`pageshow`). Details: `docs/bandwidth_efficient_sync.md`
+- Client-side mutations (send, edit/resend, delete, context checkbox) are applied locally to the cached history of the active session after a successful endpoint response (keyed by message id, `state.messages` in `state.js`); the session detail is only loaded on session switch and via poll. Exception send: your own message is rendered optimistically immediately as a live message (`id: null`) and the composer is cleared before upload/persist/`POST /api/chat` complete; after the server response the live message is replaced by the persisted one, on error rollback (text + attachments back into the composer), and the session list is reloaded in parallel with the generation — the poll remains the source of truth and overwrites the local state
+- `delta.content` lands in the assistant message, `delta.reasoning_content` / `reasoning` in a separate thinking bubble, `tool_calls` as toolcall bubbles, `tool_results` as toolresult bubbles — persisted server-side; **each block sequence in the stream (e.g. reasoning → toolcall → toolresult → message → reasoning → …) gets its own message row** (no accumulation across the stream), with completion timestamp (ms) on type switch resp. at stream end; a `tool_results` item with a `signal` field (e.g. `"toolcall_done"`) is a pure signal from the LLM server: it closes the open block (toolcall bubble becomes visible before the tool result) but creates no own toolresult row
+- Display settings (`show_reasoning`, `show_tool_output`) are pure client render settings (`visibility.js`): the LLM response stream is never filtered server-side and reasoning/toolcalls/toolresults are always persisted — disabled display does not delete anything from the DB, re-enabling shows the persisted bubbles immediately again
+- The chat history is built **server-side from the session DB** (`build_llm_context`, `LlmContext`): system prompt first, then messages in order; tool calls as an `assistant` message with `tool_calls`, tool results as paired `tool` messages (`tool_call_id`) — so the model can distinguish tool calls from normal text; messages with `in_context=false` (e.g. reasoning, errors) are not sent. **All tool calls of a group (e.g. parallel tool calls of a deep-research step) land in a single `assistant` message, directly followed by their `tool` messages; incomplete pairs (tool call without tool result, e.g. deselected via the context checkbox) are discarded entirely**, so the request stays valid against strict LLM servers (otherwise 422 or the model never sees the tool results). Two more 422 traps of strict servers are avoided: pure tool_call messages send `content: ""` (empty string instead of null/missing field — every Pydantic model does this), and the tool_calls are merged into an immediately preceding assistant content message (no two `assistant` messages in a row)
+- Empty system prompt: no system bubble in the chat and no empty `system` message in the LLM request (otherwise HTTP 422 from the LLM) — also applies to whitespace-only; a session system message with identical text to the settings prompt is neither rendered nor sent twice
+- During generation: subtle **progress indicator** (loading bar), driven by the server-side `generating` flag
+- Abort via the X icon (header/side panel and composer) via `POST /api/chat/abort`: the abort event is raced against the upstream read in the generation task, the LLM connection is closed immediately (even if no more chunks arrive); the answer generated so far stays in the session
+- Abort sets `generating` to 0 server-side — immediately in the endpoint when no generation task is running (stale flag, e.g. after a server restart mid-stream), otherwise in the task's final flush; a stale `generating` flag is also healed on the next `POST /api/chat` in the service under the session lock (no task can be running there) — the next start then doesn't return 409 forever, and the client does not persist an error bubble for 409 but attaches to the running stream; the client shows the abort button instead of the send button as long as the active session reports `generating=1` (also after reload)
 
-## 5. Einstellungen
+## 5. Settings
 
-Zwei Tabs im Settings-Overlay:
+Two tabs in the settings overlay:
 
-- **Allgemein**: **Theme** (hell/dunkel, Standard hell, umgeschaltet per CSS-Klasse und `prefers-color-scheme` als Initial-Fallback), globaler **System-Prompt**, Darstellungsschalter (Bubbles Deletable/Checkable/Speaker, Show System Prompt/Tool Output/Reasoning, Datei-/Bild-Button, **Tastatur nach Senden offen lassen**), Sprache (STT/TTS). `keep_keyboard_open` (Standard an) wirkt nur auf Touch-Geraeten: der Tap auf Senden unterdrueckt den Focus-Wechsel auf den Button (`mousedown`-Default via `preventDefault` in `main.js`), das Eingabefeld bleibt fokussiert und die Soft-Tastatur klappt nicht zu; der `click` feuert normal weiter
-- **LLM**: Raster aus **Modell-Tiles** (`model-tile-<id>`) nebeneinander plus ein **Neues Modell**-Tile (`model-add-tile`). Klick/Tap auf ein Tile setzt es als **Standard** (Radio + Klick tun dasselbe); das Stift-Icon (`model-edit-btn-<id>`) bzw. das Add-Tile oeffnet ein Modal mit: **Anbieter** (freies Label, optional), **Host**, **Port**, **Base-URL** (berechnet, readonly), **Verbindung testen**, **API-Schlüssel** (Passwortfeld, serverseitig gespeichert, write-only), **Modell**, sowie **Löschen** (nur beim Bearbeiten), **Abbrechen**, **Speichern**. Das Standard-Tile steht in `user_settings.default_model_id` und wird von neuen Sessions genutzt, solange die Session kein eigenes `model_id` setzt.
+- **General**: **Theme** (light/dark, default light, switched via CSS class and `prefers-color-scheme` as initial fallback), global **system prompt**, display switches (bubbles deletable/checkable/speaker, show system prompt/tool output/reasoning, file/image button, **keep keyboard open after sending**), speech (STT/TTS). `keep_keyboard_open` (default on) only acts on touch devices: the tap on send suppresses the focus switch to the button (`mousedown` default via `preventDefault` in `main.js`), the input field stays focused and the soft keyboard does not collapse; the `click` still fires normally
+- **LLM**: grid of **model tiles** (`model-tile-<id>`) side by side plus a **new model** tile (`model-add-tile`). Click/tap on a tile sets it as **default** (radio + click do the same); the pen icon (`model-edit-btn-<id>`) resp. the add tile opens a modal with: **provider** (free label, optional), **host**, **port**, **base URL** (computed, readonly), **test connection**, **API key** (password field, stored server-side, write-only), **model**, plus **delete** (only when editing), **cancel**, **save**. The default tile lives in `user_settings.default_model_id` and is used by new sessions as long as the session does not set its own `model_id`.
 
-Speicherung: serverseitig in der verschlüsselten per-user SQLite (`user_settings`, `session_settings`, `llm_models`; `api_key` nur in `llm_models` und nie in API-Antworten); nur UI-Zustand (aktives Panel, Composer-Entwürfe pro Session) liegt im `localStorage`/`sessionStorage` (Key `leanchat.*`).
+Storage: server-side in the encrypted per-user SQLite (`user_settings`, `session_settings`, `llm_models`; `api_key` only in `llm_models` and never in API responses); only UI state (active panel, per-session composer drafts) lives in `localStorage`/`sessionStorage` (key `leanchat.*`).
 
-LLM-Modell-Endpunkte (`app/routers/models.py`): `GET/POST /api/settings/models`, `GET/PUT/DELETE /api/settings/models/{id}`, `POST /api/settings/models/test` (optionale `model_id`-Referenz; explizite `base`/`api_key` im Body gewinnen sonst gegen das Tile bzw. die Server-Defaults; `model` nur aus dem Body – fehlt es, wird nur die Erreichbarkeit geprueft und kein Modell-Fehler gemeldet; SSRF-Validierung wie bisher). Der Test (`GET {base}/models`) unterscheidet in `detail`: nicht erreichbar (Connect/Timeout), `HTTP 401` = API-Schlüssel ungültig, `HTTP 403` = Zugriff verweigert, sonst `HTTP <code>` (Upstream-Body wird nie durchgereicht), sowie „Modell nicht verfügbar“ samt der angebotenen Modellliste, wenn das Modell nicht in `/models` gelistet ist. Die Antwort enthaelt ausserdem `models`: die Liste der angebotenen Modell-IDs – ist das Modell-Feld im Modal leer und der Test erfolgreich, wird das Feld dadurch zum Dropdown (`model-model-select`) mit genau diesen Optionen. Das erste angelegte Tile wird automatisch zum Standard; beim Löschen des Standard-Tiles wird `default_model_id` auf ein verbleibendes Tile neu gesetzt (oder geleert). Beim Oeffnen einer bestehenden DB werden alte flache LLM-Keys (`base`/`host`/`port`/`model`/`api_key` aus `user_settings`) einmalig in ein Tile migriert und entfernt (`q_migrate_legacy_llm_settings`).
+LLM model endpoints (`app/routers/models.py`): `GET/POST /api/settings/models`, `GET/PUT/DELETE /api/settings/models/{id}`, `POST /api/settings/models/test` (optional `model_id` reference; explicit `base`/`api_key` in the body win over the tile resp. the server defaults; `model` only from the body — if missing, only reachability is checked and no model error is reported; SSRF validation as before). The test (`GET {base}/models`) distinguishes in `detail`: not reachable (connect/timeout), `HTTP 401` = API key invalid, `HTTP 403` = access denied, otherwise `HTTP <code>` (upstream body is never passed through), as well as "model not available" with the offered model list if the model is not listed in `/models`. The response also contains `models`: the list of offered model IDs — if the model field in the modal is empty and the test succeeds, the field becomes a dropdown (`model-model-select`) with exactly these options. The first tile created becomes the default automatically; deleting the default tile re-assigns `default_model_id` to a remaining tile (or clears it). When an existing DB is opened, old flat LLM keys (`base`/`host`/`port`/`model`/`api_key` from `user_settings`) are migrated once into a tile and removed (`q_migrate_legacy_llm_settings`).
 
-Effektive LLM-Verbindung beim Chat (`resolve_llm_connection` in `app/services/settings.py`): Session-`model_id` > User-`default_model_id` > Server-Defaults (`LEANCHAT_LLM_HOST/PORT/MODEL/API_KEY`); Base-URL eines Tiles: aus Host/Port berechnet > gespeicherte `base` > Server-Default. Ungueltige Tile-Referenzen (z. B. nach dem Löschen) fallen auf die naechste Stufe zurueck.
+Effective LLM connection for chat (`resolve_llm_connection` in `app/services/settings.py`): session `model_id` > user `default_model_id` > server defaults (`LEANCHAT_LLM_HOST/PORT/MODEL/API_KEY`); base URL of a tile: computed from host/port > stored `base` > server default. Invalid tile references (e.g. after deletion) fall back to the next level.
 
-### Session-Einstellungen (pro Session)
+### Session settings (per session)
 
-- Zahnrad-Button oben links im Chat-Panel (nur bei aktiver Session sichtbar) oeffnet ein Modal im App-Stil mit: **System-Prompt** (Textarea, ueberschreibt den globalen Settings-Prompt fuer diese Session, leer = globaler Prompt), **Modell** (Select aller Tiles; leer/"Standard" = Standard-Tile des Users), sowie **Speichern** und **Abbrechen**
-- Speichern: `PUT /api/sessions/{id}/settings` (Tabelle `session_settings`, key/value; leerer String loescht Session-Prompt/-Modell); Laden: `GET /api/sessions/{id}/settings` beim Oeffnen des Modals sowie ueber das Session-Detail `GET /api/sessions/{id}` (Feld `settings`) beim Session-Wechsel; Abbrechen/Overlay-Klick/Esc: Modal schliessen ohne API-Aufruf (keine Aenderungen); `model_id` muss auf ein bestehendes Tile zeigen (sonst 422)
-- Der Session-System-Prompt wird beim naechsten `POST /api/chat` als effektiver System-Prompt an den LLM-Request gehaengt (Override-Regel siehe Abschnitt 4) und als System-Bubble oben im Chat gerendert (bei `show_system_prompt` an); das Session-`model_id` bestimmt zusammen mit `default_model_id` die effektive LLM-Verbindung des Requests
+- Gear button at the top left of the chat panel (only visible with an active session) opens a modal in app style with: **system prompt** (textarea, overrides the global settings prompt for this session, empty = global prompt), **model** (select of all tiles; empty/"default" = the user's default tile), plus **save** and **cancel**
+- Save: `PUT /api/sessions/{id}/settings` (table `session_settings`, key/value; empty string deletes the session prompt/model); load: `GET /api/sessions/{id}/settings` when opening the modal as well as via the session detail `GET /api/sessions/{id}` (field `settings`) on session switch; cancel/overlay click/Esc: close the modal without an API call (no changes); `model_id` must point to an existing tile (otherwise 422)
+- The session system prompt is appended to the LLM request as the effective system prompt on the next `POST /api/chat` (override rule see section 4) and rendered as a system bubble at the top of the chat (when `show_system_prompt` is on); the session `model_id` together with `default_model_id` determines the effective LLM connection of the request
 
 ## 6. Design
 
-- Elegant-minimalistisch: viel Weißraum, dezente Grautöne, ein Akzentton
-- Helles Theme: weiß/hellgrau Hintergründe, dunkler Text; dunkles Theme: entsättigt-dunkle Flächen, heller Text
-- Schmale Typografie (system-ui), kleine Icons (inline SVG), abgerundete Ecken, dezente Schatten
-- Voll responsiv; auf Mobilgeräten überlagert das Side-Panel den Chat
+- Elegant-minimalist: lots of whitespace, subtle grays, one accent color
+- Light theme: white/light-gray backgrounds, dark text; dark theme: desaturated dark surfaces, light text
+- Narrow typography (system-ui), small icons (inline SVG), rounded corners, subtle shadows
+- Fully responsive; on mobile devices the side panel overlays the chat
 
-## 7. Technische Rahmenbedingungen
+## 7. Technical constraints
 
-- FastAPI-Backend (`app/`) + statisches Frontend (`app/static/`, ES-Module ohne Build-Tools)
-- Datei-Uploads per Multipart (`POST /api/sessions/{id}/attachments`), serverseitige Verarbeitung
-- OpenAI-kompatibles Protokoll: `POST {baseURL}/chat/completions`, `Authorization: Bearer {key}`
-- Fehlerbehandlung: Netzwerk-/Auth-Fehler als System-Bubble im Chat; antwortet das LLM mit HTTP 422 (z. B. zu großer Request-Body), wird ein System-Bubble mit Hinweis auf die Kontext-Checkbox persistiert (ältere Nachrichten abwählbar, `in_context=false`); ein `toolresult` ohne passenden `toolcall` wird serverseitig verworfen, damit der Request gültig bleibt
-- App-Zustand serverseitig in der verschlüsselten per-user DB persistiert
-- SSRF-Schutz: LLM-Ziel-URLs werden serverseitig validiert (nur http/https ohne Credentials; private/Loopback-/reservierte Ziele nur bei Loopback-Server oder explizitem Opt-in `LEANCHAT_ALLOW_PRIVATE_LLM`); Upstream-Fehler-Bodies werden nicht an den Client weitergegeben
-- DoS-Limits: Upload-Größe (gestreamtes Lesen), per-user Attachment-Kontingent und `/api/*`-Request-Größe sind serverseitig begrenzt (HTTP 413)
+- FastAPI backend (`app/`) + static frontend (`app/static/`, ES modules without build tools)
+- File uploads via multipart (`POST /api/sessions/{id}/attachments`), server-side processing
+- OpenAI-compatible protocol: `POST {baseURL}/chat/completions`, `Authorization: Bearer {key}`
+- Error handling: network/auth errors as a system bubble in the chat; if the LLM answers HTTP 422 (e.g. request body too large), a system bubble with a hint about the context checkbox is persisted (older messages can be deselected, `in_context=false`); a `toolresult` without a matching `toolcall` is discarded server-side so the request stays valid
+- App state persisted server-side in the encrypted per-user DB
+- SSRF protection: LLM target URLs are validated server-side (only http/https without credentials; private/loopback/reserved targets only with a loopback server or explicit opt-in `LEANCHAT_ALLOW_PRIVATE_LLM`); upstream error bodies are not passed to the client
+- DoS limits: upload size (streamed reading), per-user attachment quota and `/api/*` request size are limited server-side (HTTP 413)

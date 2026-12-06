@@ -1,14 +1,13 @@
-"""Einzige Stelle mit Zugriff auf die SQLite-Datenbanken.
+"""The only place with access to the SQLite databases.
 
-Die verschluesselte Single-User-Datenbank (``<data_dir>/users/<uid>.db.enc``):
-Sessions, Messages, ``user_settings``, ``session_settings`` und ``llm_models``
-(Schema: ``schema.sql``), verschluesselt mit einem Schluessel, der aus dem
-Server-Secret abgeleitet wird (``app/identity.py:single_user_identity``) -
-es gibt keine lokale User-Tabelle und keine Login-Credentials.
+The encrypted single-user database (``<data_dir>/users/<uid>.db.enc``):
+sessions, messages, ``user_settings``, ``session_settings`` and ``llm_models``
+(schema: ``schema.sql``), encrypted with a key derived from the server secret
+(``app/identity.py:single_user_identity``) - there is no local user table and
+no login credentials.
 
-Zum Zugriff auf eine per-user DB wird die jeweilige Datei entschluesselt,
-in eine In-Memory-Datenbank geladen und nach dem Schreiben wieder
-verschluesselt persistiert.
+To access a per-user DB, the respective file is decrypted, loaded into an
+in-memory database and persisted encrypted again after writing.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ _SCHEMA_SQL = SCHEMA_PATH.read_text(encoding="utf-8")
 
 
 class _UserLock:
-    """Weakref-faehiger Wrapper (RLock selbst ist es nicht)."""
+    """Weakref-capable wrapper (RLock itself is not)."""
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -55,7 +54,7 @@ def _row_to_message(row: sqlite3.Row) -> MessageRow:
         "text": row["text"],
         "in_context": bool(row["in_context"]),
         "attachments": json.loads(row["attachments"] or "[]"),
-        # created_at ist ms seit Epoch (pro Message; jeder Stream-Block traegt seinen Abschluss-Zeitstempel)
+        # created_at is ms since epoch (per message; each stream block carries its completion timestamp)
         "ts": row["created_at"],
     }
 
@@ -77,9 +76,9 @@ def _row_to_llm_model(row: sqlite3.Row) -> LlmModelRow:
 
 
 class Database:
-    """Die verschluesselte Single-User-Datenbank.
+    """The encrypted single-user database.
 
-    Die User-Identitaet (uid + Schluessel der DB) wird aus dem Server-Secret
+    The user identity (uid + DB key) is derived from the server secret
     abgeleitet (app/identity.py).
     """
 
@@ -96,7 +95,7 @@ class Database:
         self._locks: weakref.WeakValueDictionary[str, _UserLock] = weakref.WeakValueDictionary()
 
     def _lock_for(self, user: UserIdentity) -> _UserLock:
-        """Sperre auf DB-Datei-Ebene (gleichzeitige Zugriffe blockieren sich nicht)."""
+        """Lock at DB-file level (concurrent accesses do not block each other)."""
         key = str(self._db_path(user))
         with self._locks_guard:
             entry = self._locks.get(key)
@@ -118,13 +117,12 @@ class Database:
 
     @contextmanager
     def user_db(self, user: UserIdentity) -> Iterator[sqlite3.Connection]:
-        """Entschluesselte In-Memory-Sicht auf die SQLite-Datei eines Users.
+        """Decrypted in-memory view of a user's SQLite file.
 
-        Zurueckgeschrieben (verschluesselt persistiert) wird nur, wenn sich
-        tatsaechlich etwas geaendert hat (``total_changes``); reine
-        Lesezugriffe erzeugen kein Datei-I/O.
+        Written back (persisted encrypted) only if something actually changed
+        (``total_changes``); pure reads cause no file I/O.
         """
-        entry = self._lock_for(user)  # lokal halten, sonst faellt der WeakValue-Eintrag vor Block-Ende weg
+        entry = self._lock_for(user)  # keep local, otherwise the WeakValue entry disappears before the block ends
         with entry.lock:
             path = self._db_path(user)
             con = sqlite3.connect(":memory:")
@@ -135,10 +133,9 @@ class Database:
                     token = path.read_bytes()
                     plain = None
                     last_error: ValueError | None = None
-                    # Primaeren (Argon2id-)Schluessel versuchen, bei Bedarf den
-                    # Legacy-Schluessel (alte SHA-256-Ableitung): erfolgreiche
-                    # Migration wird beim naechsten Schreibzugriff mit dem
-                    # neuen Schluessel persistiert.
+                    # Try the primary (Argon2id) key first, fall back to the
+                    # legacy key (old SHA-256 derivation): a successful migration
+                    # is persisted with the new key on the next write.
                     for key_b64 in (user.get("key"), user.get("legacy_key")):
                         if not key_b64:
                             continue
@@ -148,16 +145,16 @@ class Database:
                         except ValueError as exc:
                             last_error = exc
                     if plain is None:
-                        raise last_error or ValueError("Entschluesselung fehlgeschlagen")
+                        raise last_error or ValueError("decryption failed")
                     con.deserialize(plain)
                 con.executescript(_SCHEMA_SQL)
                 q_migrate_legacy_llm_settings(con)
-                # Migration fuer bestehende DBs: generating-Spalte nachziehen
+                # Migration for existing DBs: add the generating column
                 cols = {r[1] for r in con.execute("PRAGMA table_info(sessions)").fetchall()}
                 if "generating" not in cols:
                     con.execute("ALTER TABLE sessions ADD COLUMN generating INTEGER NOT NULL DEFAULT 0")
-                # Migration fuer bestehende DBs: messages.type um 'toolresult' erweitern
-                # (CHECK-Constraint ist in SQLite nicht aenderbar -> Tabellen-Rebuild)
+                # Migration for existing DBs: extend messages.type with 'toolresult'
+                # (CHECK constraint cannot be changed in SQLite -> table rebuild)
                 msg_sql = con.execute(
                     "SELECT sql FROM sqlite_master WHERE type='table' AND name='messages'"
                 ).fetchone()
@@ -236,8 +233,8 @@ def q_try_start_generating(con: sqlite3.Connection, sid: str) -> str:
 
 
 def q_get_messages(con: sqlite3.Connection, sid: str) -> list[MessageRow]:
-    # System-Prompts immer ganz oben, danach chronologisch nach Zeitstempel
-    # (id als Tiebreaker, created_at hat nur Sekundenaufloesung).
+    # System prompts always at the very top, then chronologically by timestamp
+    # (id as tiebreaker, created_at only has second resolution).
     rows = con.execute(
         "SELECT * FROM messages WHERE session_id = ? "
         "ORDER BY (role = 'system') DESC, created_at ASC, id ASC",
@@ -257,7 +254,7 @@ def q_get_message_in_session(con: sqlite3.Connection, sid: str, mid: int) -> Mes
 
 
 def q_list_message_meta(con: sqlite3.Connection, sid: str) -> list[tuple[int, int]]:
-    """Leichtes Manifest (id, created_at) aller Messages einer Session - ohne Text/Attachments."""
+    """Lightweight manifest (id, created_at) of all messages of a session - without text/attachments."""
     rows = con.execute(
         "SELECT id, created_at FROM messages WHERE session_id = ? "
         "ORDER BY (role = 'system') DESC, created_at ASC, id ASC",
@@ -266,8 +263,8 @@ def q_list_message_meta(con: sqlite3.Connection, sid: str) -> list[tuple[int, in
     return [(r["id"], r["created_at"]) for r in rows]
 
 
-# msg/patch kommen teils als model_dump() (dict[str, Any]) aus den Routern, teils als
-# MessageInput aus MessageService - Mapping deckt beides ab.
+# msg/patch come partly as model_dump() (dict[str, Any]) from the routers, partly as
+# MessageInput from the MessageService - the Mapping covers both.
 def q_add_message(con: sqlite3.Connection, sid: str, msg: Mapping[str, Any]) -> MessageRow:
     cur = con.execute(
         "INSERT INTO messages (session_id, role, type, text, in_context, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -309,7 +306,7 @@ def q_delete_message(con: sqlite3.Connection, mid: int) -> None:
 
 
 def q_delete_messages_after(con: sqlite3.Connection, sid: str, mid: int) -> int:
-    # ids sind autoincrement -> id > mid ist die chronologische Reihenfolge der Session
+    # ids are autoincrement -> id > mid is the chronological order of the session
     cur = con.execute("DELETE FROM messages WHERE session_id = ? AND id > ?", (sid, mid))
     return cur.rowcount
 
@@ -422,14 +419,14 @@ def q_delete_llm_model(con: sqlite3.Connection, model_id: int) -> None:
     con.execute("DELETE FROM llm_models WHERE id = ?", (model_id,))
 
 
-# Alte flache LLM-Settings (user_settings-Keys), die die Migration in ein Tile uebernimmt
+# Old flat LLM settings (user_settings keys) that the migration moves into a tile
 LEGACY_LLM_SETTING_KEYS: tuple[str, ...] = ("base", "host", "port", "model", "api_key")
 
 
 def q_migrate_legacy_llm_settings(con: sqlite3.Connection) -> None:
-    """Einmalige Migration: flache LLM-Settings (base/host/port/model/api_key) werden in
-    ein llm_models-Tile uebernommen, als default_model_id gesetzt und anschliessend entfernt -
-    danach ist die Tile-Tabelle die einzige Quelle fuer LLM-Verbindungsdaten."""
+    """One-time migration: flat LLM settings (base/host/port/model/api_key) are moved into
+    an llm_models tile, set as default_model_id and then removed - afterwards the tile
+    table is the only source of LLM connection data."""
     if con.execute("SELECT COUNT(*) FROM llm_models").fetchone()[0]:
         return
     stored = q_get_user_settings(con)

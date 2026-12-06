@@ -41,8 +41,8 @@ async def put_settings(
         value = getattr(body, key)
         if value is not None and (value != "" or key in CLEARABLE_WITH_EMPTY):
             values[key] = value
-    # default_model_id wird ueber eine eigene Store-Methode geschrieben: Validierung
-    # (Tile existiert) und Schreiben laufen in einem einzigen DB-Oeffnen
+    # default_model_id is written via its own store method: validation
+    # (tile exists) and writing happen in a single DB open
     stored: dict[str, str] | None = None
     default_raw = values.pop("default_model_id", "")
     if default_raw:

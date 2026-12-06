@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { pollOnce, stopPolling, closeLiveStream } from "../../app/static/js/chat.js";
 import { state } from "../../app/static/js/state.js";
 
-// Regression-Tests fuer den SSE-Watchdog und den Poll-Loop bei generating 1->0:
-// 1) Eine silent abgestorbene SSE-Verbindung (Timeout ohne error-Event) muss vom
-//    Watchdog geschlossen und beim naechsten Poll neu geoeffnet werden.
-// 2) ping-Events halten die Liveness aktuell (kein Watchdog bei ankommenden pings).
-// 3) Schlaegt der Manifest-Sync genau beim Flip generating 1->0 fehl, darf der
-//    Poll-Loop nicht stoppen (sonst bleibt die id=null Live-Bubble bis zum Refresh stehen).
+// Regression tests for the SSE watchdog and the poll loop on generating 1->0:
+// 1) A silently dead SSE connection (timeout without error event) must be closed by the
+//    watchdog and reopened on the next poll.
+// 2) ping events keep liveness current (no watchdog when pings arrive).
+// 3) If the manifest sync fails exactly at the generating 1->0 flip, the
+//    poll loop must not stop (otherwise the id=null live bubble remains until refresh).
 
 const lsStore = new Map();
 globalThis.localStorage = {
@@ -109,7 +109,7 @@ test("Watchdog: silent abgestorbene SSE-Verbindung wird geschlossen und beim nae
     assert.equal(h.streams.length, 1, "erster Poll oeffnet den SSE-Stream");
     h.streams[0].onmessage({ data: JSON.stringify({ type: "state", seq: 10, messages: [h.persisted, h.live] }) });
 
-    // Verbindung stirbt silent (Proxy/NAT-Timeout ohne error-Event): lange keine Events
+    // Connection dies silently (proxy/NAT timeout without error event): no events for a long time
     h.advance(10 * 60 * 1000);
     await pollOnce();
 
@@ -144,7 +144,7 @@ test("generating 1->0 mit fehlgeschlagenem Manifest-Sync stoppt den Poll-Loop ni
     assert.ok(h.counters.interval > 0, "Poll-Loop laeuft waehrend generating=1");
     h.streams[0].onmessage({ data: JSON.stringify({ type: "state", seq: 10, messages: [h.persisted, h.live] }) });
 
-    // Server beendet die Generierung; genau in diesem Tick schlaegt der Manifest-Fetch einmal fehl
+    // Server ends the generation; exactly in this tick the manifest fetch fails once
     h.cfg.generating = 0;
     h.cfg.manifestFails = 1;
     await pollOnce();
@@ -152,7 +152,7 @@ test("generating 1->0 mit fehlgeschlagenem Manifest-Sync stoppt den Poll-Loop ni
     assert.equal(h.counters.clear, 0, "Poll-Loop darf bei fehlgeschlagenem Sync nicht gestoppt werden (Loop laeuft bereits, clearInterval 0)");
     assert.equal(h.streams[0].closed, true, "SSE-Socket wird bei generating=0 geschlossen");
 
-    // naechster Tick mit wieder funktionierendem Manifest heilt den Stand und stoppt sauber
+    // next tick with a working manifest again heals the state and stops cleanly
     await pollOnce();
     assert.ok(h.counters.clear > 0, "nach erfolgreichem Sync bei generating=0 stoppt der Loop");
   } finally {

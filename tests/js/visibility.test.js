@@ -60,7 +60,7 @@ test("Kontext-Checkbox auf allen Bubble-Typen ausser reasoning", () => {
   assert.ok(isBubbleContextToggleable({ role: "assistant", type: "toolcall" }, allOn));
   assert.ok(isBubbleContextToggleable({ role: "assistant", type: "toolresult" }, allOn));
   assert.ok(isBubbleContextToggleable({ role: "system", type: "message", text: "Fehler" }, allOn));
-  // Reasoning wird nie an das LLM gesendet -> keine Checkbox
+  // Reasoning is never sent to the LLM -> no checkbox
   assert.equal(isBubbleContextToggleable({ role: "assistant", type: "reasoning" }, allOn), false);
   assert.equal(isBubbleContextToggleable({ role: "assistant", type: "toolcall" }, { ...allOn, bubbles_checkable: false }), false);
 });

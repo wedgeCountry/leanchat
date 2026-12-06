@@ -1,15 +1,15 @@
 """Persistenz-Gateway (Repository): einzige Schicht zwischen App-Code (Router,
-MessageService) und der Datenbank.
+MessageService) and the database.
 
-Die oeffentliche Schnittstelle ist ``UserStoreProtocol``; ``SqliteUserStore`` kapselt
-``Database.user_db`` + die ``q_*``-Helper + ``asyncio.to_thread`` und mappt dabei
-DB-Zeilen (TypedDicts aus app/types.py) auf die kanonischen Domain-Models (app/domain.py).
-Aufrufer arbeiten asynchron mit fachlichen Methoden und Domain-Objekten
+The public interface is ``UserStoreProtocol``; ``SqliteUserStore`` encapsulates
+``Database.user_db`` + the ``q_*`` helpers + ``asyncio.to_thread`` and maps
+DB rows (TypedDicts from app/types.py) to the canonical domain models (app/domain.py).
+Callers work asynchronously with domain methods and domain objects
 (``Session``/``Message``/...) statt ``sqlite3.Connection``. Verschluesselung,
-Datei-Layout, Schema-Migrationen und Locks bleiben in ``app/db/database.py``; direkter
-Zugriff auf ``Database``/``q_*`` ist nur noch dieser Schicht und den DB-Unit-Tests vorbehalten
-(AGENTS.md Regel 1). Jede Methode oeffnet die per-user DB genau einmal (ein Schreibzugriff
-= ein Entschluesseln/Verschluesseln) und fuehrt blockierenden Code nie auf dem Event-Loop aus.
+File layout, schema migrations and locks stay in ``app/db/database.py``; direct
+access to ``Database``/``q_*`` is reserved for this layer and the DB unit tests
+(AGENTS.md rule 1). Each method opens the per-user DB exactly once (one write access
+= one decrypt/encrypt) and never runs blocking code on the event loop.
 """
 
 from __future__ import annotations
@@ -48,13 +48,13 @@ class AttachmentQuotaExceeded(Exception):
 
 
 def error_message_input(error: str) -> MessageInput:
-    """System-Message, die einen Generierungs-Fehler persistiert (in_context=False,
-    landet nie im LLM-Kontext). Geteilt von SqliteUserStore und InMemoryUserStore."""
+    """System message that persists a generation error (in_context=False, never lands
+    in the LLM context). Shared by SqliteUserStore and InMemoryUserStore."""
     return {"role": "system", "type": "message", "text": "Fehler: " + error, "in_context": False}
 
 
 def default_name_for_first_user_text(role: str, msg_type: str, text: str, current_name: str) -> str | None:
-    """Neuer Session-Name beim ersten User-Text (None = Name bleibt unveraendert)."""
+    """New session name on first user text (None = name stays unchanged)."""
     stripped = text.strip()
     if role == "user" and msg_type == "message" and stripped and current_name == DEFAULT_SESSION_NAME:
         return stripped[:40]
@@ -106,8 +106,8 @@ def _to_attachment(row: AttachmentRow) -> Attachment:
 
 @runtime_checkable
 class UserStoreProtocol(Protocol):
-    """Schnittstelle des Persistenz-Gateways (implementiert z. B. von SqliteUserStore
-    und dem InMemoryUserStore fuer Tests)."""
+    """Interface of the persistence gateway (implemented e.g. by SqliteUserStore
+    and the InMemoryUserStore for tests)."""
 
     async def list_sessions(self, user: UserIdentity) -> list[Session]: ...
     async def create_session(self, user: UserIdentity, name: str) -> Session: ...
@@ -146,7 +146,7 @@ class UserStoreProtocol(Protocol):
 
 
 class SqliteUserStore(UserStoreProtocol):
-    """UserStoreProtocol ueber die verschluesselten per-user SQLite-Dateien."""
+    """UserStoreProtocol over the encrypted per-user SQLite files."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -200,7 +200,7 @@ class SqliteUserStore(UserStoreProtocol):
         return await self._run(user, _do)
 
     async def rename_session(self, user: UserIdentity, sid: str, name: str) -> Session:
-        """Umbenennen; leer/Whitespace-only behaelt den alten Namen."""
+        """Rename; empty/whitespace-only keeps the old name."""
 
         def _do(con: sqlite3.Connection) -> Session:
             row = dbq.q_get_session(con, sid)
@@ -227,7 +227,7 @@ class SqliteUserStore(UserStoreProtocol):
     # --- Messages ---
 
     async def add_message(self, user: UserIdentity, sid: str, msg: Mapping[str, Any]) -> Message:
-        """Message anlegen; Session wird beim ersten User-Text auf den Text umbenannt."""
+        """Create a message; the session is renamed to the text on the first user text."""
 
         def _do(con: sqlite3.Connection) -> Message:
             session = dbq.q_get_session(con, sid)
@@ -273,7 +273,7 @@ class SqliteUserStore(UserStoreProtocol):
         await self._run(user, _do)
 
     async def add_messages(self, user: UserIdentity, sid: str, messages: list[MessageInput]) -> list[Message]:
-        """Mehrere Messages in einem DB-Oeffnen anlegen (Generierungs-Bloecke), Reihenfolge bleibt erhalten."""
+        """Create several messages in one DB open (generation blocks), order is preserved."""
 
         def _do(con: sqlite3.Connection) -> list[Message]:
             return [_to_message(dbq.q_add_message(con, sid, m)) for m in messages]
@@ -344,7 +344,7 @@ class SqliteUserStore(UserStoreProtocol):
         return await self._run(user, lambda con: (lambda r: _to_llm_model(r) if r else None)(dbq.q_get_llm_model(con, model_id)))
 
     async def set_default_model(self, user: UserIdentity, model_id: int) -> dict[str, str]:
-        """default_model_id setzen; Validierung (Tile existiert) und Schreiben in einem DB-Oeffnen."""
+        """Set default_model_id; validation (tile exists) and writing in one DB open."""
 
         def _do(con: sqlite3.Connection) -> dict[str, str]:
             if not dbq.q_get_llm_model(con, model_id):
@@ -357,7 +357,7 @@ class SqliteUserStore(UserStoreProtocol):
     async def create_llm_model(self, user: UserIdentity, values: Mapping[str, str]) -> LlmModel:
         def _do(con: sqlite3.Connection) -> LlmModel:
             row = dbq.q_insert_llm_model(con, values)
-            # Das erste Tile wird automatisch zum Standard (default_model_id)
+            # The first tile automatically becomes the default (default_model_id)
             if not dbq.q_get_user_settings(con).get("default_model_id"):
                 dbq.q_set_user_setting(con, "default_model_id", str(row["id"]))
             return _to_llm_model(row)
@@ -372,7 +372,7 @@ class SqliteUserStore(UserStoreProtocol):
             if not dbq.q_get_llm_model(con, model_id):
                 return False
             dbq.q_delete_llm_model(con, model_id)
-            # default_model_id darf nicht auf ein geloeschtes Tile zeigen
+            # default_model_id must not point to a deleted tile
             if dbq.q_get_user_settings(con).get("default_model_id") == str(model_id):
                 remaining = dbq.q_list_llm_models(con)
                 dbq.q_set_user_setting(con, "default_model_id", str(remaining[0]["id"]) if remaining else "")
@@ -390,7 +390,7 @@ class SqliteUserStore(UserStoreProtocol):
         await self._run(user, lambda con: dbq.q_set_generating(con, sid, on))
 
     async def clear_generating_if_idle(self, user: UserIdentity, sid: str, running: bool) -> None:
-        """Verwaistes generating-Flag (z. B. nach Server-Neustart) zuruecksetzen, wenn keine Task laeuft."""
+        """Reset a stale generating flag (e.g. after a server restart) when no task is running."""
 
         def _do(con: sqlite3.Connection) -> None:
             if dbq.q_get_session(con, sid) and not running:
@@ -399,7 +399,7 @@ class SqliteUserStore(UserStoreProtocol):
         await self._run(user, _do)
 
     async def load_chat_context(self, user: UserIdentity, sid: str) -> ChatContext | None:
-        """Session + User-Settings + Session-Settings + Attachments + Messages in einem DB-Oeffnen laden."""
+        """Load session + user settings + session settings + attachments + messages in one DB open."""
 
         def _do(con: sqlite3.Connection) -> ChatContext | None:
             row = dbq.q_get_session(con, sid)
@@ -419,8 +419,8 @@ class SqliteUserStore(UserStoreProtocol):
     async def finalize_generation(
         self, user: UserIdentity, sid: str, messages: list[MessageInput], error: str | None
     ) -> list[Message]:
-        """Finaler Flush am Stream-Ende: Messages persistieren, Fehler als System-Message, generating=0.
-        Rueckgabe: die neu persistierten Messages (inkl. Fehler-Message)."""
+        """Final flush at stream end: persist messages, error as system message, generating=0.
+        Returns: the newly persisted messages (incl. the error message)."""
 
         def _do(con: sqlite3.Connection) -> list[Message]:
             added = [_to_message(dbq.q_add_message(con, sid, m)) for m in messages]

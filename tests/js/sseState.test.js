@@ -20,8 +20,8 @@ test("applySseState: veraltetes seq und Nicht-state-Events werden verworfen", ()
 });
 
 test("pickViewMessages: SSE-Stand der aktiven Session hat Vorrang, auch kurz nach Stream-Ende (kein Flicker)", () => {
-  // Regression: nach done darf die Ansicht nicht auf den aelteren Poll-Stand zurueckfallen,
-  // sonst verschwindet die fertig gestreamte Bubble kurz, bis der Poll nachliefert.
+  // Regression: after done the view must not fall back to the older poll state,
+  // otherwise the finished streamed bubble briefly disappears until the poll delivers it.
   const polled = [{ id: 1, role: "user", type: "message", text: "Frage", ts: 1000 }];
   const sse = {
     seq: 7,
@@ -37,8 +37,8 @@ test("pickViewMessages: SSE-Stand der aktiven Session hat Vorrang, auch kurz nac
 });
 
 test("applyToLiveState: lokale Mutation wird auf den SSE-Stand der aktiven Session gespiegelt", () => {
-  // Regression: Loeschen waehrend der Generierung nur im Poll-Cache -> die naechste Ansicht
-  // (SSE-Stand) zeigt die geloeschte Bubble kurz wieder, bis das SSE-Event (seq+1) ankommt.
+  // Regression: delete during generation only in the poll cache -> the next view
+  // (SSE state) briefly shows the deleted bubble again until the SSE event (seq+1) arrives.
   const sse = { seq: 7, sid: "s1", messages: [{ id: 1 }, { id: 2 }, { id: 3 }] };
   const next = applyToLiveState(sse, "s1", (msgs) => msgs.filter((x) => x.id !== 2));
   assert.deepEqual(next.messages.map((m) => m.id), [1, 3], "lokal geloeschte Message fehlt sofort im Live-Stand");

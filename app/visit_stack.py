@@ -5,13 +5,13 @@ from typing import Optional
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# Single-User-App (kein Login): ein fester Stack-Schluessel genuegt
+# Single-user app (no login): one fixed stack key is enough
 SINGLE_USER_STACK_KEY = hashlib.sha256(b"leanchat-single-user").hexdigest()
 FALLBACK_TARGET = "/"
 
 
 class VisitStackStore:
-    """Page-visit stacks (ein Stack beim Single-User-Modus).
+    """Page-visit stacks (one stack in single-user mode).
 
     Top of a stack is the last visited page. Bounded by ``max_size``: when full,
     the oldest entry is dropped. In-memory only - a server restart empties all

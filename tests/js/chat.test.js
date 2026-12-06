@@ -64,7 +64,7 @@ test("sortMessagesForRender: reasoning does not jump above earlier user messages
 });
 
 test("sortMessagesForRender: gleicher ts -> finale Assistant-Message zuletzt, Toolcall vor Toolresult", () => {
-  // Persistiert wird ai vor den Tool-Bubbles (id 3 < 4 < 5) - gerendert darf die Antwort trotzdem zuletzt landen
+  // Persisted, ai comes before the tool bubbles (id 3 < 4 < 5) - rendering may still put the answer last
   const messages = [
     { role: "user", type: "message", text: "Frage", ts: 1000, id: 1 },
     { role: "assistant", type: "reasoning", text: "Thinking", ts: 1000, id: 2 },
@@ -90,7 +90,7 @@ test("sortMessagesForRender: gleicher ts -> User-Message bleibt vor Assistant-Bu
 });
 
 test("sortMessagesForRender: zwei Turns in derselben Sekunde bleiben in Gespraechsreihenfolge", () => {
-  // Regression: die letzte User-Message darf nicht ueber die erste Antwort rutschen
+  // Regression: the last user message must not slip above the first answer
   const messages = [
     { role: "user", type: "message", text: "Frage 1", ts: 1000, id: 1 },
     { role: "assistant", type: "message", text: "Antwort 1", ts: 1000, id: 2 },
@@ -118,8 +118,8 @@ test("sortMessagesForRender: gleicher ts, ein Turn mit Tools -> Frage, Thinking,
 });
 
 test("sortMessagesForRender: eigene ms-Ts pro Stream-Block -> Stream-Reihenfolge innerhalb eines Turns", () => {
-  // Zwei Zyklen (reasoning, toolcall, toolresult, message) mit Abschluss-Ts je Block:
-  // die Sortierung bleibt rein chronologisch, es wird nicht nach Typ umsortiert.
+  // Two cycles (reasoning, toolcall, toolresult, message) with completion ts per block:
+  // sorting stays purely chronological, it is not re-sorted by type.
   const messages = [
     { role: "user", type: "message", text: "Frage", ts: 1000, id: 1 },
     { role: "assistant", type: "reasoning", text: "Denken 1", ts: 1001, id: 2 },
@@ -215,7 +215,7 @@ test("removeLocalMessagesAfter: behaelt id <= mid (AUTOINCREMENT-monoton = serve
 });
 
 test("inheritedBubbleMode: persistierte Nachricht uebernimmt den Modus der ersetzten Live-Bubble (gleich Rolle+Typ)", () => {
-  // Stream-Ende: der offene Block (id=null, Key live-<idx>) bekommt seine DB-id (msg-<id>)
+  // Stream end: the open block (id=null, key live-<idx>) gets its DB id (msg-<id>)
   const nodes = new Map([
     ["msg-1", { _msg: { id: 1, role: "user", type: "message" }, dataset: { mode: "normal" } }],
     ["live-1", { _msg: { id: null, role: "assistant", type: "message" }, dataset: { mode: "full" } }],
@@ -230,9 +230,9 @@ test("inheritedBubbleMode: Live-Bubble selbst (id=null) und Nicht-live-Keys lief
     ["sys-prompt", { _msg: { id: null, role: "system", type: "message" }, dataset: { mode: "full" } }],
     ["live-2", { _msg: { id: null, role: "assistant", type: "message" }, dataset: { mode: "collapsed" } }],
   ]);
-  // sys-prompt traegt zwar id=null, aber keinen live-Key -> wird ignoriert
+  // sys-prompt has id=null but no live key -> is ignored
   assert.equal(inheritedBubbleMode(nodes, { id: 9, role: "system", type: "message" }), undefined);
-  // derselbe Live-Block mit verschobenem Index (live-2 -> live-3) uebernimmt seinen Modus
+  // the same live block with shifted index (live-2 -> live-3) adopts its mode
   assert.equal(inheritedBubbleMode(nodes, { id: null, role: "assistant", type: "message" }), "collapsed");
   assert.equal(inheritedBubbleMode(new Map(), { id: 3, role: "assistant", type: "message" }), undefined);
   assert.equal(inheritedBubbleMode(nodes, null), undefined);
@@ -252,7 +252,7 @@ test("hasMessagesAfter: true only when messages follow the given id (edit-trunca
   assert.equal(hasMessagesAfter([], 1), false);
 });
 
-// --- onBubbleTap im Minimalismus: Touch Einfach-Tap = Expand-Zyklus, Doppel-Tap = nur Menue ---
+// --- onBubbleTap in minimalism: touch single tap = expand cycle, double tap = menu only ---
 
 let tapClock = 1_000_000; // monoton steigende synthetische timeStamps ueber alle Tests hinweg
 
@@ -490,7 +490,7 @@ test("onBubbleTap: ohne Minimalismus kein Tap-Verhalten; auf Desktop (feiner Poi
   }
 });
 
-// System-TTS stubben und eine Wiedergabe starten (isSpeaking() true); liefert Restore-Funktion.
+// Stub system TTS and start a playback (isSpeaking() true); returns a restore function.
 async function startSystemSpeech() {
   const calls = { speak: 0, cancel: 0 };
   const synth = {
@@ -617,7 +617,7 @@ test("Escape (keydown auf document) stoppt die laufende Wiedergabe; andere Taste
   }
 });
 
-// --- initBubbleSelectAll: Select-All (Ctrl/Cmd+A, selectall-Event, natives Systemmenue) auf die Bubble begrenzt ---
+// --- initBubbleSelectAll: select-all (Ctrl/Cmd+A, selectall event, native system menu) limited to the bubble ---
 
 function installSelectAllDom() {
   const listeners = {};
@@ -1071,7 +1071,7 @@ test("applySseState: chunk-Events applizieren nur Fragmente auf die Live-Bubble"
   const live = cur.messages[cur.messages.length - 1];
   assert.equal(live.id, null, "Live-Bubble bleibt id=null");
   assert.equal(live.text, "Teil A Teil B", "Fragmente werden angehängt, nicht der ganze Block neu gesendet");
-  // Typwechsel -> neue Bubble
+  // type change -> new bubble
   cur = applySseState({ type: "chunk", seq: 4, chunks: [{ kind: "toolcall", text: "f({})", append: false, new_block: true }] }, cur);
   assert.equal(cur.messages.length, 3);
   assert.equal(cur.messages[2].type, "toolcall");

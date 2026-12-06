@@ -1,7 +1,7 @@
-// Reine Logik der dreistufigen Bubble-Ansicht (unit-testbar):
-// normal/collapsed begrenzen zusaetzlich per CSS line-clamp die *gerenderten*
+// Pure logic of the three-level bubble view (unit-testable):
+// normal/collapsed additionally clamp the *rendered* lines via CSS line-clamp
 // GUI-Zeilen (normal 10, collapsed 1) - unabhaengig von Textzeilenumbruechen;
-// clampText liefert nur den textbasierten [...]-Marker.
+// clampText only provides the text-based [...] marker.
 // Klick-Reihenfolge: normal -> full -> collapsed -> normal.
 export const BUBBLE_MODES = ["normal", "full", "collapsed"];
 export const NORMAL_MAX_LINES = 10;
@@ -29,7 +29,7 @@ export function bubbleModeTitle(mode) {
   return mode === "normal" ? "Alles anzeigen" : mode === "full" ? "Einklappen" : "Ausklappen";
 }
 
-// Invariante: jeder Nicht-Message-Typ (reasoning, toolcall, toolresult) startet eingeklappt.
+// Invariant: every non-message type (reasoning, toolcall, toolresult) starts collapsed.
 export function defaultBubbleMode(type) {
   return type && type !== "message" ? "collapsed" : "normal";
 }

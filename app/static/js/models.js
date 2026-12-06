@@ -45,7 +45,7 @@ export function renderModelTiles() {
       e.stopPropagation();
       setDefaultModel(m.id);
     });
-    // Klick/Tap auf das Tile setzt es als Standard; bearbeiten nur ueber den Stift-Button
+    // Click/tap on the tile sets it as default; edit only via the pen button
     t.onclick = () => setDefaultModel(m.id);
     box.appendChild(t);
   }
@@ -58,9 +58,9 @@ export function renderModelTiles() {
   box.appendChild(add);
 }
 
-// Optimistisch: Tile sofort als Standard markieren, Speichern seriell im Hintergrund;
-// bei Fehler wird der serverseitige Stand neu geladen. (Jeder Settings-Write kostet ein
-// komplettes Entschluesseln/Verschluesseln der per-user DB -> nicht auf den Tap warten.)
+// Optimistic: mark the tile as default immediately, save serially in the background;
+// on error the server-side state is reloaded. (Each settings write costs a
+// complete decrypt/encrypt of the per-user DB -> do not wait for the tap.)
 let defaultSaveChain = Promise.resolve();
 
 export function setDefaultModel(id) {
@@ -82,7 +82,7 @@ export function setDefaultModel(id) {
 
 let editingId = null;
 
-// Modell-Feld als Dropdown mit den vom Server gemeldeten Modellen (gleiche id -> Save/Test lesen unveraendert)
+// Model field as a dropdown with the models reported by the server (same id -> save/test read unchanged)
 export function ensureModelSelect(options) {
   const cur = $("modelModel");
   const sel = document.createElement("select");
@@ -116,7 +116,7 @@ export function openModelModal(model) {
   $("modelHost").value = model?.host || "";
   $("modelPort").value = model?.port || "";
   $("modelBase").value = model ? buildBaseUrl(model.host, model.port) || model.base : "";
-  // api_key ist write-only: Feld bleibt leer, nur ein neuer Eintrag wird gespeichert
+  // api_key is write-only: the field stays empty, only a new entry is saved
   $("modelKey").value = "";
   ensureModelInput();
   $("modelModel").value = model?.model || "";
@@ -142,7 +142,7 @@ async function saveModel() {
   if (editingId != null) await api.put(`/settings/models/${editingId}`, body);
   else await api.post("/settings/models", body);
   await loadModels();
-  // erstes Tile wird serverseitig automatisch zum Standard -> Settings mitsynchronisieren
+  // the first tile is automatically made the default server-side -> sync settings along
   state.settings = { ...state.settings, ...(await api.get("/settings")) };
   renderModelTiles();
   closeModelModal();
@@ -158,7 +158,7 @@ async function deleteModel() {
   if (!ok) return;
   await api.del(`/settings/models/${editingId}`);
   await loadModels();
-  // default_model_id wurde serverseitig neu gesetzt (oder geleert)
+  // default_model_id was newly set (or cleared) server-side
   state.settings = { ...state.settings, ...(await api.get("/settings")) };
   renderModelTiles();
   closeModelModal();
@@ -192,10 +192,10 @@ export function initModels() {
         model: $("modelModel").value.trim() || undefined,
       });
       if (res.ok) {
-        // res.detail ist self-beschreibend (z. B. "Modell „x“ verfügbar")
+        // res.detail is self-describing (e.g. "model „x“ available")
         status.textContent = "Erreichbar ✓" + (res.detail ? " – " + res.detail : "");
         status.classList.add("ok");
-        // leeres Modell-Feld + Server hat Modelle gemeldet -> Feld wird zum Dropdown
+        // empty model field + server reported models -> field becomes a dropdown
         if (!$("modelModel").value.trim() && Array.isArray(res.models) && res.models.length) ensureModelSelect(res.models);
       } else {
         status.textContent = res.detail || "Nicht erreichbar: unbekannter Fehler";

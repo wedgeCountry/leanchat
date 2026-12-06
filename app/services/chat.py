@@ -1,20 +1,20 @@
-"""Service-Layer fuer Message-Content: einzige Quelle, aus der das Frontend seine
-Chunks und Messages bekommt, und einziger Schreib-Funnel (Single Write Funnel).
+"""Service layer for message content: the only source from which the frontend gets its
+chunks and messages, and the only write funnel (single write funnel).
 
-``MessageService`` haelt pro "heisser" Session den vollstaendigen In-Memory-Zustand
-(``_SessionState``: Message-Liste + seq + Lock + SSE-Subscriber + laufende Generierung).
-Regel: jede Mutation wird zuerst auf den In-Memory-Messages ausgefuehrt (unter dem
-per-session Lock), dann via ``UserStoreProtocol`` persistiert (Write-Through: die
-HTTP-Antwort kommt erst nach erfolgreichem Persistieren) und dann als versioniertes
-SSE-Event (``state`` mit seq) publiziert. Umgekehrt ist die Datenbank "at rest" die
-Quelle der Wahrheit: beim ersten Touch wird der Zustand aus dem Store geladen
-(``_hot``), nach dem TTL ohne Aktivitaet wird er evicted.
+``MessageService`` holds the full in-memory state per "hot" session
+(``_SessionState``: message list + seq + lock + SSE subscribers + running generation).
+Rule: every mutation is first applied to the in-memory messages (under the per-session
+lock), then persisted via ``UserStoreProtocol`` (write-through: the HTTP response comes
+only after a successful persist) and then published as a versioned SSE event (``state``
+with seq). Conversely, the database "at rest" is the source of truth: on first touch
+the state is loaded from the store (``_hot``), after the TTL without activity it is
+evicted.
 
-Das Frontend streamt die Live-Daten per SSE (``GET /api/chat/stream/{sid}``, Events
-``state`` beim Connect/bei Mutationen, ``chunk`` mit nur den neuen Fragmenten waehrend
-der Generierung, dann ``done``/``idle``); der Poll nutzt das leichte Manifest
-(``GET /api/sessions/{sid}/manifest`` + ``GET /api/sessions/{sid}/messages/{mid}`` bei
-divergierendem ts) und bleibt Quelle der Wahrheit fuer den persistierten Stand.
+The frontend streams live data via SSE (``GET /api/chat/stream/{sid}``, events ``state``
+on connect/on mutations, ``chunk`` with only the new fragments during generation, then
+``done``/``idle``); the poll uses the lightweight manifest
+(``GET /api/sessions/{sid}/manifest`` + ``GET /api/sessions/{sid}/messages/{mid}`` on
+divergent ts) and remains the source of truth for the persisted state.
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ from .store import MessageNotFound, SessionNotFound, UserStoreProtocol
 DEFAULT_HOT_TTL_S = 300.0
 DEFAULT_SSE_HEARTBEAT_S = 15.0
 
-# Puffer pro SSE-Subscriber (Voll-Snapshot-Events); bei Ueberlauf Drop-Oldest, siehe _put
+# Buffer per SSE subscriber (full-snapshot events); on overflow drop-oldest, see _put
 _SUBSCRIBER_QUEUE_MAX = 8
 
 
 def _render_toolcall(a: dict[str, Any]) -> str:
-    # Argumente sind JSON-String-Literale: literale "\n" als echte Umbrueche speichern
+    # Arguments are JSON string literals: store literal "\n" as real line breaks
     return f"{a['name'] or 'tool'}({a['args']})".replace("\\n", "\n")
 
 
@@ -54,10 +54,10 @@ def _to_message_input(m: Message) -> MessageInput:
 
 
 class _StreamAccumulator:
-    """Sammelt den LLM-Stream blockweise in Live-Messages (id=None; ts=0 = offener Block).
+    """Collects the LLM stream block-wise into live messages (id=None; ts=0 = open block).
 
-    Ein Typwechsel im Chunk-Stream schliesst den bisher offenen Block (ts wird zum
-    Abschluss-Zeitstempel des Blocks).
+    A type change in the chunk stream closes the previously open block (ts becomes the
+    block's completion timestamp).
     """
 
     def __init__(self, msgs: list[Message]) -> None:
@@ -66,7 +66,7 @@ class _StreamAccumulator:
         self.tool_acc: dict[tuple[str, int], dict[str, Any]] = {}
         self._last_kind: tuple[str, int | None] | None = None
         self._last_ts = 0
-        self.chunks: list[dict[str, Any]] = []  # gefuetterte Fragmente seit dem letzten drain_chunks()
+        self.chunks: list[dict[str, Any]] = []  # fragments fed since the last drain_chunks()
 
     def drain_chunks(self) -> list[dict[str, Any]]:
         out = self.chunks
@@ -81,7 +81,7 @@ class _StreamAccumulator:
         return self._last_ts
 
     def touch(self, kind: MessageType, idx: int | None = None) -> None:
-        # Typwechsel im Chunk-Stream: der bisher aktive Block ist abgeschlossen
+        # Type change in the chunk stream: the previously active block is complete
         if self._last_kind is not None and self._last_kind != (kind, idx):
             for m in self.block_msgs:
                 if m.ts == 0:
@@ -101,8 +101,8 @@ class _StreamAccumulator:
 
     def tool_block(self, kind: MessageType, idx: int) -> dict[str, Any]:
         a = self.tool_acc.get((kind, idx))
-        # idx startet pro Assistant-Runde wieder bei 0: erst ein geschlossener Block
-        # (ts != 0) darf eine neue Runde auf demselben (kind, idx) eroeffnen
+        # idx restarts at 0 per assistant round: only a closed block
+        # (ts != 0) may open a new round on the same (kind, idx)
         if a is None or a["msg"].ts != 0:
             m = self.live(kind)
             a = {"kind": kind, "name": "", "args": "", "result": "", "msg": m}
@@ -117,7 +117,7 @@ class _StreamAccumulator:
         prev = self._open_block()
         m = self.text_block(kind)
         m.text += frag
-        # Nur das Fragment wird publiziert (append) - nicht der ganze Block
+        # Only the fragment is published (append) - not the whole block
         self.chunks.append({"kind": kind, "text": frag, "append": True, "new_block": m is not prev})
 
     def _feed_tool(self, kind: MessageType, idx: int, mutate: Callable[[dict[str, Any]], None]) -> None:
@@ -126,14 +126,14 @@ class _StreamAccumulator:
         a = self.tool_block(kind, idx)
         mutate(a)
         self.sync_tool(a)
-        # Tool-Bloecke werden serverseitig gerendert: Volltext des Blocks (replace), damit
-        # der Client kein Rendering duplizieren muss
+        # Tool blocks are rendered server-side: full text of the block (replace), so the
+        # client does not have to duplicate rendering
         self.chunks.append({"kind": kind, "text": a["msg"].text, "append": False, "new_block": a["msg"] is not prev})
 
     def feed_event(self, j: dict[str, Any]) -> str | None:
-        """Ein geparstes SSE-Event des LLM-Streams in die Bloecke einspeisen. Liefert die
-        Fehlermeldung, wenn das Event ein ``error`` traegt, sonst None. Die gefuetterten
-        Fragmente landen in ``self.chunks`` (siehe drain_chunks)."""
+        """Feeds one parsed SSE event of the LLM stream into the blocks. Returns the
+        error message if the event carries an ``error``, else None. The fed fragments
+        land in ``self.chunks`` (see drain_chunks)."""
         if j.get("error"):
             return str(j["error"])
         choices = j.get("choices") or [{}]
@@ -161,8 +161,8 @@ class _StreamAccumulator:
             if idx is None:
                 idx = sum(1 for m in self.block_msgs if m.type == "toolresult")
             if tr.get("signal"):
-                # Signal-Chunk des LLM-Servers (z. B. "toolcall_done"): schliesst den
-                # offenen Block, traegt aber keinen Toolresult-Inhalt
+                # Signal chunk from the LLM server (e.g. "toolcall_done"): closes the
+                # open block, but carries no toolresult content
                 self.touch("toolresult", idx)
                 continue
             fn = tr.get("function") or {}
@@ -178,7 +178,7 @@ class _StreamAccumulator:
         return None
 
     def closed_unpersisted(self) -> list[Message]:
-        """Abgeschlossene, noch nicht persistierte Bloecke (ein DB-Oeffnen pro Batch)."""
+        """Completed, not yet persisted blocks (one DB open per batch)."""
         return [m for m in self.block_msgs if m.ts != 0 and m.id is None and m.text]
 
     def close_open_blocks(self) -> None:
@@ -191,22 +191,22 @@ class _StreamAccumulator:
 
 
 class _SessionState:
-    """In-Memory-Zustand einer heissen Session (Quelle der Wahrheit, solange hot)."""
+    """In-memory state of a hot session (source of truth while hot)."""
 
     def __init__(self, messages: list[Message]) -> None:
         self.messages = messages
         self.seq = 0
         self.lock = asyncio.Lock()
         self.subscribers: set[asyncio.Queue[dict[str, Any] | None]] = set()
-        self.generation: asyncio.Event | None = None  # Abort-Event der laufenden Generierung
+        self.generation: asyncio.Event | None = None  # abort event of the running generation
         self.last_touch = time.monotonic()
 
 
 class _GenerationRun:
-    """Ein laufender Generierungs-Durchlauf: LLM-Stream -> _StreamAccumulator -> persistierte
-    Bloecke + SSE-Publish. Nur abgeschlossene Bloecke werden persistiert (ein DB-Oeffnen pro
-    Block-Abschluss plus eins am Ende); der offene Block wird bei Abort/Fehler verworfen
-    (aus dem Memory entfernt, nie persistiert)."""
+    """One running generation: LLM stream -> _StreamAccumulator -> persisted blocks +
+    SSE publish. Only completed blocks are persisted (one DB open per block completion
+    plus one at the end); the open block is discarded on abort/error (removed from
+    memory, never persisted)."""
 
     def __init__(
         self,
@@ -243,8 +243,8 @@ class _GenerationRun:
     async def run(self) -> None:
         parser = SseParser()
         try:
-            # Existenz ist ueber _hot beim Start geprueft; das generating-Flag setzt
-            # der Aufrufer atomar (try_start_generating)
+            # Existence is checked via _hot at start; the generating flag is set
+            # atomically by the caller (try_start_generating)
             async for chunk in stream_completion(self._base_url, self._api_key, self._payload, settings=self._settings, abort=self._abort, read_timeout_s=self._read_timeout_s):
                 if self._abort.is_set():
                     break
@@ -254,23 +254,23 @@ class _GenerationRun:
                         self.error = err
                         break
                 await self._persist_closed()
-                # Nur die neuen Fragmente publizieren (chunk-Event), nicht den ganzen Stand
+                # Publish only the new fragments (chunk event), not the whole state
                 frags = self.acc.drain_chunks()
                 if frags:
                     self._state.seq += 1
                     self._publish_chunks(self._state, frags)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - Fehler wird als System-Message persistiert
-            # str(httpx.ReadTimeout()) ist leer - ohne Fallback waere error='' falsy und
-            # keine Fehler-Message persistiert
+        except Exception as exc:  # noqa: BLE001 - the error is persisted as a system message
+            # str(httpx.ReadTimeout()) is empty - without the fallback error='' would be
+            # falsy and no error message persisted
             self.error = self.error or str(exc) or f"LLM-Stream fehlgeschlagen ({type(exc).__name__})"
         finally:
             await self._final_flush()
 
     async def _persist_closed(self) -> None:
-        """Persistiert abgeschlossene Bloecke sofort (beim Typwechsel im Stream).
-        Der offene Block wird nie geschrieben. Pro Batch genau ein DB-Oeffnen."""
+        """Persists completed blocks immediately (on type change in the stream).
+        The open block is never written. Exactly one DB open per batch."""
         closed = self.acc.closed_unpersisted()
         if not closed:
             return
@@ -278,15 +278,14 @@ class _GenerationRun:
         for m, s in zip(closed, stored):
             m.id = s.id
             m.ts = s.ts
-        # Per-Bubble-Finalize melden: id/ts der persistierten Bloecke pushen
+        # Announce per-bubble finalize: push id/ts of the persisted blocks
         self._state.seq += 1
         self._publish_finalized(self._state, [{"id": m.id, "ts": m.ts, "kind": m.type} for m in closed])
 
     async def _final_flush(self) -> None:
-        """Ein einziges DB-Oeffnen am Stream-Ende: bei normalem Ende wird der letzte
-        offene Block abgeschlossen und persistiert; bei Abort/Fehler werden die
-        verworfenen Live-Messages aus dem Memory entfernt. Ausserdem Fehler-System-
-        Message (falls error) und generating=0."""
+        """A single DB open at stream end: on normal end the last open block is completed
+        and persisted; on abort/error the discarded live messages are removed from memory.
+        Plus an error system message (if error) and generating=0."""
         state = self._state
         msgs = state.messages
         discard_open = self._abort.is_set() or self.error is not None
@@ -302,7 +301,7 @@ class _GenerationRun:
         for m, s in zip(targets, stored[: len(targets)]):
             m.id = s.id
             m.ts = s.ts
-        for s in stored[len(targets):]:  # Fehler-System-Message uebernehmen
+        for s in stored[len(targets):]:  # adopt the error system message
             state.messages.append(s)
         state.seq += 1
         self._publish(state)
@@ -317,7 +316,7 @@ class MessageService:
         self._sse_heartbeat_s = sse_heartbeat_s
         self._sessions: dict[str, _SessionState] = {}
         self._abort_requested: set[str] = set()
-        # Starke Referenzen auf laufende Hintergrund-Tasks, damit der GC sie nicht killt
+        # Strong references to running background tasks, so the GC does not kill them
         self._tasks: set[asyncio.Task[None]] = set()
 
     @staticmethod
@@ -327,7 +326,8 @@ class MessageService:
     # --- Hot-State-Lifecycle ---
 
     def _evict_idle(self) -> None:
-        """Heisse Sessions ohne laufende Generierung, ohne Subscriber und abgelaufenem TTL evictieren."""
+        """Evict hot sessions without a running generation, without subscribers and with an
+        expired TTL."""
         now = time.monotonic()
         stale = [
             key
@@ -338,7 +338,7 @@ class MessageService:
             del self._sessions[key]
 
     async def _hot(self, user: UserIdentity, sid: str) -> _SessionState:
-        """Heissen Zustand liefern; beim ersten Touch aus dem Store (DB = truth at rest) laden."""
+        """Return the hot state; on first touch load it from the store (DB = truth at rest)."""
         self._evict_idle()
         key = self._key(user, sid)
         state = self._sessions.get(key)
@@ -357,9 +357,9 @@ class MessageService:
 
     @staticmethod
     def _put(q: asyncio.Queue[dict[str, Any] | None], item: dict[str, Any] | None) -> None:
-        """In die begrenzte Subscriber-Queue legen; bei Ueberlauf das aelteste state-Event
-        verwerfen (Voll-Snapshot: das neueste genuegt, der Client merged per seq).
-        Der None-Sentinel ('done') wird nie verworfen."""
+        """Put into the bounded subscriber queue; on overflow discard the oldest state event
+        (full snapshot: the newest is enough, the client merges by seq).
+        The None sentinel ('done') is never discarded."""
         try:
             q.put_nowait(item)
             return
@@ -377,28 +377,28 @@ class MessageService:
             q.put_nowait(item)
 
     def _publish(self, state: _SessionState) -> None:
-        """Aktuellen In-Memory-Zustand als versioniertes state-Event an alle SSE-Subscriber."""
+        """Publish the current in-memory state as a versioned state event to all SSE subscribers."""
         state.last_touch = time.monotonic()
         ev = self._state_event(state)
         for q in state.subscribers:
             self._put(q, ev)
 
     def _publish_chunks(self, state: _SessionState, chunks: list[dict[str, Any]]) -> None:
-        """Nur die neuen Stream-Fragmente als chunk-Event publizieren (append-only)."""
+        """Publish only the new stream fragments as a chunk event (append-only)."""
         state.last_touch = time.monotonic()
         ev = {"type": "chunk", "seq": state.seq, "chunks": chunks}
         for q in state.subscribers:
             try:
                 q.put_nowait(ev)
             except asyncio.QueueFull:
-                # Ein verworfener append-Chunk wuerde den Client-Stand korrumpieren ->
-                # bei Ueberlauf Voll-Snapshot statt Chunk (selbstheilend per seq-Merge)
+                # A discarded append chunk would corrupt the client state ->
+                # on overflow full snapshot instead of chunk (self-healing via seq merge)
                 self._put(q, self._state_event(state))
 
     def _publish_finalized(self, state: _SessionState, blocks: list[dict[str, Any]]) -> None:
-        """Abgeschlossene (persistierte) Bloecke als finalized-Event publizieren: der Client
-        versieht die Live-Bubbles sofort mit id/ts, statt auf den naechsten state-Snapshot
-        zu warten. Bei Queue-Ueberlauf Voll-Snapshot (selbstheilend per seq-Merge)."""
+        """Publish completed (persisted) blocks as a finalized event: the client assigns
+        id/ts to the live bubbles immediately instead of waiting for the next state snapshot.
+        On queue overflow full snapshot (self-healing via seq merge)."""
         state.last_touch = time.monotonic()
         ev = {"type": "finalized", "seq": state.seq, "blocks": blocks}
         for q in state.subscribers:
@@ -418,18 +418,18 @@ class MessageService:
         if state is not None and state.generation is not None:
             state.generation.set()
             return True
-        # Generierung hat ihr Event evtl. noch nicht registriert (Race direkt nach POST /api/chat)
+        # The generation may not have registered its event yet (race right after POST /api/chat)
         self._abort_requested.add(self._key(user, sid))
         return False
 
     def forget_abort_if_idle(self, user: UserIdentity, sid: str) -> None:
-        """Abort-Request verwerfen, wenn keine Generierung laeuft (verwaistes
-        generating-Flag nach Server-Neustart): eine spaeter gestartete Generierung
-        derselben Session darf nicht durch den alten Request sofort abbrechen."""
+        """Discard the abort request when no generation is running (stale generating flag
+        after a server restart): a later-started generation of the same session must not
+        be aborted immediately by the old request."""
         if not self.is_running(user, sid):
             self._abort_requested.discard(self._key(user, sid))
 
-    # --- Schreib-Funnel: Mutationen (Memory zuerst, dann persistieren, dann publishen) ---
+    # --- write funnel: mutations (memory first, then persist, then publish) ---
 
     async def add_message(self, user: UserIdentity, sid: str, msg: MessageIn) -> Message:
         state = await self._hot(user, sid)
@@ -505,7 +505,7 @@ class MessageService:
             state.seq += 1
             self._publish(state)
 
-    # --- Start / Lauf der Generierung ---
+    # --- Start / run of the generation ---
 
     async def start_generation(
         self,
@@ -517,15 +517,15 @@ class MessageService:
         settings: dict[str, bool] | None = None,
         read_timeout_s: float | None = None,
     ) -> str:
-        """Heissen Zustand anlegen und die Generierung als Hintergrund-Task starten.
+        """Create the hot state and start the generation as a background task.
 
-        Rueckgabe: "ok" (Task gestartet) | "busy" (bereits laufende Generierung) |
-        "missing" (Session unbekannt). Das generating-Flag wird atomar unter dem
-        Session-Lock gesetzt (TOCTOU-frei bei parallelen POSTs). Ein verwaistes Flag
-        (z. B. Server-Neustart mitten in der Generierung) wird geheilt: unter dem Lock
-        laeuft bei generation=None sicher keine Task, dann ist ein gesetztes DB-Flag stale.
+        Returns: "ok" (task started) | "busy" (a generation is already running) |
+        "missing" (session unknown). The generating flag is set atomically under the
+        session lock (TOCTOU-free with parallel POSTs). A stale flag (e.g. server restart
+        mid-generation) is healed: under the lock no task can be running when
+        generation=None, so a set DB flag is stale.
         """
-        state = await self._hot(user, sid)  # SessionNotFound -> Router mappt auf 404
+        state = await self._hot(user, sid)  # SessionNotFound -> router maps to 404
         key = self._key(user, sid)
         async with state.lock:
             if state.generation is not None:
@@ -556,7 +556,7 @@ class MessageService:
         settings: dict[str, bool] | None = None,
         read_timeout_s: float | None = None,
     ) -> None:
-        """Direkter Lauf ohne Task-Registrierung (Tests). Unbekannte Session = No-Op."""
+        """Direct run without task registration (tests). Unknown session = no-op."""
         try:
             state = await self._hot(user, sid)
         except SessionNotFound:
@@ -594,16 +594,16 @@ class MessageService:
 
     def _finish(self, key: str, state: _SessionState) -> None:
         self._abort_requested.discard(key)
-        # None-Sentinel -> stream() schickt 'done' und beendet den SSE-Stream
+        # None sentinel -> stream() sends 'done' and ends the SSE stream
         for q in state.subscribers:
             self._put(q, None)
 
-    # --- SSE-Stream an das Frontend ---
+    # --- SSE stream to the frontend ---
 
     async def manifest(self, user: UserIdentity, sid: str) -> dict[str, Any] | None:
-        """Leichtes Sync-Manifest einer Session: Session-Flags + (id, ts, generating) pro
-        persistierter Message. Der offene Live-Block einer laufenden Generierung erscheint
-        zusaetzlich als ``{id: null, ts: 0, generating: true}`` (nie persistiert)."""
+        """Lightweight sync manifest of a session: session flags + (id, ts, generating) per
+        persisted message. The open live block of a running generation additionally appears
+        as ``{id: null, ts: 0, generating: true}`` (never persisted)."""
         session = await self._store.get_session(user, sid)
         if session is None:
             return None
@@ -622,8 +622,8 @@ class MessageService:
         }
 
     def live_message(self, user: UserIdentity, sid: str) -> tuple[int, Message] | None:
-        """Aktueller offener Stream-Block (id=None) samt seq - Poll-Fallback, wenn der
-        Client keinen SSE-Stream offen hat. None, wenn die Session nicht hot/generierend."""
+        """Current open stream block (id=None) with seq - poll fallback when the client has
+        no SSE stream open. None when the session is not hot/generating."""
         state = self._sessions.get(self._key(user, sid))
         if state is None or state.generation is None:
             return None
@@ -633,10 +633,10 @@ class MessageService:
         return state.seq, open_blocks[-1]
 
     async def _heartbeat(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
-        """Regelmaessig ping-Events in die Subscriber-Queue legen, solange der Stream offen
-        ist: haelt die SSE-Verbindung bei Proxies/NATs lebendig, wenn die Generierung laenger
-        keine Chunks liefert. Bei voller Queue wird der Ping verworfen - ein Heartbeat darf
-        nie ein echtes Event verdraengen."""
+        """Regularly put ping events into the subscriber queue while the stream is open:
+        keeps the SSE connection alive through proxies/NATs when the generation delivers no
+        chunks for a while. On a full queue the ping is discarded - a heartbeat must never
+        displace a real event."""
         while True:
             await asyncio.sleep(self._sse_heartbeat_s)
             try:
@@ -645,16 +645,15 @@ class MessageService:
                 pass
 
     async def stream(self, user: UserIdentity, sid: str) -> AsyncIterator[dict[str, Any]]:
-        """SSE-Event-Stream einer Session aus dem In-Memory-State.
+        """SSE event stream of a session from the in-memory state.
 
-        ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null -
-        beim Connect und bei Mutationen), ``chunk`` (nur die neuen Stream-Fragmente
-        waehrend der Generierung), ``finalized`` (id/ts abgeschlossener, persistierter
-        Bloecke beim Block-Abschluss - Client versieht die Live-Bubbles sofort mit id/ts),
-        ``ping`` (Heartbeat ohne seq, nur Liveness -
-        haelt die Verbindung bei Idle-Timeouts von Proxies offen), ``done`` (Generierung
-        beendet), ``idle`` (Session nicht hot / keine laufende Generierung - Client faellt
-        auf das Manifest zurueck).
+        ``state`` (seq + full message list incl. live messages with id=null - on connect
+        and on mutations), ``chunk`` (only the new stream fragments during generation),
+        ``finalized`` (id/ts of completed, persisted blocks on block close - the client
+        assigns id/ts to the live bubbles immediately), ``ping`` (heartbeat without seq,
+        liveness only - keeps the connection open through proxy idle timeouts),
+        ``done`` (generation finished), ``idle`` (session not hot / no running generation -
+        client falls back to the manifest).
         """
         state = self._sessions.get(self._key(user, sid))
         if state is None or state.generation is None:
@@ -695,13 +694,13 @@ class MessageService:
         settings: dict[str, bool] | None,
         read_timeout_s: float | None = None,
     ) -> None:
-        """Streamt eine Chat-Completion in den In-Memory-State (Live-Messages mit id=None,
-        SSE-Quelle) und persistiert abgeschlossene Bloecke write-through ueber den Store.
+        """Streams a chat completion into the in-memory state (live messages with id=None,
+        SSE source) and persists completed blocks write-through via the store.
 
-        Laeuft als asyncio-Task unabhaengig von der HTTP-Verbindung des Clients. Nur
-        abgeschlossene Bloecke werden geschrieben (ein DB-Oeffnen pro Block-Abschluss plus
-        eins am Ende); der offene Block bleibt im Speicher und wird bei Abort/Fehler
-        verworfen (aus dem Memory entfernt, nie persistiert).
+        Runs as an asyncio task independent of the client's HTTP connection. Only
+        completed blocks are written (one DB open per block completion plus one at the
+        end); the open block stays in memory and is discarded on abort/error (removed
+        from memory, never persisted).
         """
         run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks, publish_finalized=self._publish_finalized, read_timeout_s=read_timeout_s)
         await run.run()

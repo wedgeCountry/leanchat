@@ -1,4 +1,4 @@
-// Laedt HTML-Partials (eigene Dateien) in Platzhalter-Elemente.
+// Loads HTML partials (own files) into placeholder elements.
 export async function initPartials(root = document) {
   const placeholders = [...root.querySelectorAll("[data-partial]")];
   await Promise.all(

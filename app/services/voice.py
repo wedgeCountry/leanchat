@@ -1,9 +1,9 @@
-"""Client fuer den externen Voice-Companion-Server (STT/TTS).
+"""Client for the external voice-companion server (STT/TTS).
 
-Der Voice-Companion stellt /health, POST /v1/stt (WAV-Datei -> Text),
-POST /v1/tts (Text -> WAV) und WS /v1/stt/stream (Streaming-STT mit
-partial/final-Events) bereit. Dieses Modul kapselt den HTTP-/WS-Zugriff;
-bei nicht erreichbarem Server wird VoiceServiceUnavailable geworfen.
+The voice companion provides /health, POST /v1/stt (WAV file -> text),
+POST /v1/tts (text -> WAV) and WS /v1/stt/stream (streaming STT with
+partial/final events). This module encapsulates the HTTP/WS access;
+VoiceServiceUnavailable is raised when the server is unreachable.
 """
 
 from __future__ import annotations
@@ -32,11 +32,11 @@ WS_NETWORK_ERRORS = (OSError, TimeoutError, WebSocketException)
 
 
 class VoiceServiceUnavailable(Exception):
-    """Voice-Companion-Server ist nicht erreichbar."""
+    """The voice-companion server is unreachable."""
 
 
 class VoiceUpstreamError(Exception):
-    """Voice-Companion hat mit einem HTTP-Fehler geantwortet."""
+    """The voice companion answered with an HTTP error."""
 
     def __init__(self, status_code: int, detail: str):
         super().__init__(detail)
@@ -106,7 +106,7 @@ async def synthesize_speech(
 
 
 def stt_stream_uri(base_url: str, language: str | None = None) -> str:
-    """WS-URL des Streaming-STT-Endpunkts (http(s) -> ws(s))."""
+    """WS URL of the streaming STT endpoint (http(s) -> ws(s))."""
     base = base_url.rstrip("/")
     if base.startswith("https://"):
         base = "wss://" + base[len("https://"):]
@@ -119,7 +119,7 @@ def stt_stream_uri(base_url: str, language: str | None = None) -> str:
 
 
 async def _client_to_upstream(client: WebSocket, upstream: ClientConnection) -> None:
-    """Leitet PCM16-/Kontroll-Frames des Browsers an den Voice-Companion weiter."""
+    """Forwards PCM16/control frames from the browser to the voice companion."""
     while True:
         msg = await client.receive()
         if msg["type"] == "websocket.disconnect":
@@ -141,11 +141,11 @@ async def stream_stt(
     language: str | None = None,
     connect: WsConnectFactory | None = None,
 ) -> None:
-    """Proxy fuer WS /v1/stt/stream: PCM16-Chunks zum Server, JSON-Events zurueck.
+    """Proxy for WS /v1/stt/stream: PCM16 chunks to the server, JSON events back.
 
-    Endet, sobald die Upstream-Verbindung endet (nach dem done-Event) oder der
-    Client die Verbindung trennt. Wirft VoiceServiceUnavailable, wenn der
-    Voice-Companion nicht erreichbar ist.
+    Ends as soon as the upstream connection ends (after the done event) or the
+    client disconnects. Raises VoiceServiceUnavailable if the voice companion
+    is unreachable.
     """
     factory = connect or ws_connect
     try:

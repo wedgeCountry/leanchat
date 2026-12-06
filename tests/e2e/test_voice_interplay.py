@@ -1,14 +1,14 @@
-"""e2e-Tests: Zusammenspiel von TTS (Speaker-Button der Bubbles) und STT (Mikrofon-Button).
+"""e2e tests: Zusammenspiel von TTS (Speaker-Button the Bubbles) and STT (Mikrofon-Button).
 
 Abgedecktes Verhalten:
-- laeuft die Wiedergabe (Speaker-Button), wird eine Aufnahme unterdrueckt
-- Senden im Composer stoppt die Aufnahme; Chat-Zeile und Aufnahme-Puffer werden geleert
-- erneuter Klick auf den Speaker-Button stoppt die Wiedergabe
-- Aufnahme laeuft + Klick auf Speaker-Button -> Aufnahme stoppt (Puffer wird verworfen)
+- runs the Playback (Speaker-Button), is a Recording unterdrueckt
+- Sending in the composer stops the recording; chat line and recording buffer are cleared
+- another click on the speaker button stops the playback
+- Recording running + click on speaker button -> recording stops (buffer is discarded)
 
-Der Voice-Companion wird per ``page.route`` gestubbt (Status ok, TTS liefert ein WAV,
-STT zaehlt die Aufrufe); das Mikrofon laeuft ueber Chromiums Fake-Media-Device.
-Alle Selektoren laufen ueber ``data-testid``.
+The Voice-Companion is per ``page.route`` stubbed (Status ok, TTS provides a WAV,
+STT counts the Aufrufe); the Mikrofon runs about Chromiums Fake-Media-Device.
+All Selektoren laufen about ``data-testid``.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ TTS_OFF = '() => !document.querySelector(\'[data-testid="bubble-tts-btn"].on\')'
 
 
 def _wav_bytes(seconds: float = 6.0, rate: int = 8000) -> bytes:
-    """Kleiner 440-Hz-Ton als WAV (damit die Wiedergabe im Test eine Weile laeuft)."""
+    """Small 440 Hz tone as WAV (so that playback lasts a while in the test)."""
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -54,7 +54,7 @@ WAV = _wav_bytes()
 
 @pytest.fixture()
 def voice_page(server_port):
-    """Seite mit gestubbtem Voice-Companion und Fake-Mikrofon; liefert (page, {"stt_calls": n})."""
+    """Seite with gestubbtem Voice-Companion and Fake-Mikrofon; provides (page, {"stt_calls": n})."""
     pytest.importorskip("playwright.sync_api")
     from playwright.sync_api import sync_playwright
 
@@ -95,9 +95,9 @@ def _dismiss_error_if_open(page):
 
 
 def _setup_with_answer(page, base_url, llm_expect, email):
-    """Registriert/Loggt ein und schickt eine Nachricht, damit eine Assistant-Bubble mit Speaker-Button existiert."""
+    """Register/log in and send a message so that an assistant bubble with a speaker button exists."""
     api_client = _api_client(base_url)
-    # Minimalismus (Default an) deaktivieren: Speaker-Button im Bubble-Head direkt sichtbar
+    # Disable minimalism (default on): speaker button directly visible in the bubble head
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
     _login(page, base_url)
@@ -107,19 +107,19 @@ def _setup_with_answer(page, base_url, llm_expect, email):
 
 
 def test_speaker_pressed_again_stops_playback(voice_page, base_url, llm_expect):
-    """Wiedergabe laeuft -> erneuter Klick auf den Speaker-Button stoppt sie."""
+    """Playback running -> another click on the speaker button stops it."""
     page, _ = voice_page
     _setup_with_answer(page, base_url, llm_expect, "voice-toggle@example.com")
 
     page.locator(TTS_BTN).first.click()
     page.wait_for_function(TTS_ON, timeout=10000)
 
-    # erneuter Klick auf denselben Speaker-Button -> Wiedergabe stoppt (ohne Fehler-Overlay)
+    # another click on the same speaker button -> playback stops (without error overlay)
     page.locator(TTS_BTN).first.click()
     page.wait_for_function(TTS_OFF, timeout=10000)
     assert page.locator(f"{ERROR_OVERLAY}.open").count() == 0, "Stopp der Wiedergabe darf kein Fehler-Overlay oeffnen"
 
-    # danach ist das Mikrofon wieder normal nutzbar (Aufnahme startet)
+    # then is the Mikrofon again normal nutzbar (Recording startet)
     page.locator(MIC).click()
     page.wait_for_function(MIC_ON, timeout=10000)
     page.locator(MIC).click()
@@ -127,21 +127,21 @@ def test_speaker_pressed_again_stops_playback(voice_page, base_url, llm_expect):
 
 
 def test_playback_suppresses_recording(voice_page, base_url, llm_expect):
-    """Wiedergabe laeuft -> Mikrofon-Klick startet KEINE Aufnahme (unterdrueckt)."""
+    """Playback running -> microphone click does NOT start a recording (suppressed)."""
     page, voice_state = voice_page
     _setup_with_answer(page, base_url, llm_expect, "voice-suppress@example.com")
 
     page.locator(TTS_BTN).first.click()
     page.wait_for_function(TTS_ON, timeout=10000)
 
-    # Mikrofon waehrend der Wiedergabe druecken: Aufnahme darf nicht starten
+    # Mikrofon while the Playback press: Recording darf not starten
     page.locator(MIC).click()
     page.wait_for_timeout(800)
     assert page.evaluate(MIC_ON) is False, "Aufnahme wurde trotz Wiedergabe gestartet"
     assert voice_state["stt_calls"] == 0
     _dismiss_error_if_open(page)
 
-    # Wiedergabe stoppen -> danach funktioniert das Mikrofon wieder
+    # Playback stoppen -> then funktioniert the Mikrofon again
     page.locator(TTS_BTN).first.click()
     page.wait_for_function(TTS_OFF, timeout=10000)
     page.locator(MIC).click()
@@ -151,54 +151,54 @@ def test_playback_suppresses_recording(voice_page, base_url, llm_expect):
 
 
 def test_speaker_press_stops_recording(voice_page, base_url, llm_expect):
-    """Aufnahme laeuft -> Klick auf den Speaker-Button stoppt die Aufnahme (Puffer wird verworfen)."""
+    """Recording running -> click on the speaker button stops the recording (buffer is discarded)."""
     page, voice_state = voice_page
     _setup_with_answer(page, base_url, llm_expect, "voice-tts-stops-rec@example.com")
 
     page.locator(MIC).click()
     page.wait_for_function(MIC_ON, timeout=10000)
 
-    # Speaker-Button druecken: Wiedergabe startet, Aufnahme stoppt
+    # Speaker-Button press: Playback startet, Recording stoppt
     page.locator(TTS_BTN).first.click()
     page.wait_for_function(TTS_ON, timeout=10000)
     page.wait_for_function(MIC_OFF, timeout=10000)
 
-    # Aufnahme-Puffer wurde verworfen: kein STT-Aufruf, kein Text im Composer
+    # Recording buffer was discarded: no STT call, no text in the composer
     page.wait_for_timeout(1000)
     assert voice_state["stt_calls"] == 0, "Puffer der abgebrochenen Aufnahme wurde doch transkribiert"
     assert page.locator(T["chat_input"]).input_value() == ""
 
 
 def test_submit_stops_recording_and_clears_input_and_buffer(voice_page, base_url, llm_expect):
-    """Senden stoppt die Aufnahme; Chat-Zeile und Aufnahme-Puffer werden geleert."""
+    """Send stoppt the Recording; Chat line and Recording-Puffer are geleert."""
     page, voice_state = voice_page
     _api_client(base_url)
     _login(page, base_url)
     page.locator(MIC).wait_for(state="visible")
 
-    # Aufnahme starten, dann Text tippen und abschicken
+    # Recording starten, then Text type and send
     page.locator(MIC).click()
     page.wait_for_function(MIC_ON, timeout=10000)
     page.fill(T["chat_input"], "Nachricht trotz laufender Aufnahme")
     page.click(T["send_btn"])
 
-    # Aufnahme wurde durch das Senden gestoppt
+    # Recording was stopped by sending
     page.wait_for_function(MIC_OFF, timeout=10000)
-    # Chat-Zeile wurde geleert
+    # Chat line was cleared
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"chat-input\"]').value === ''",
         timeout=10000,
     )
 
-    # LLM-Antwort abwarten (Mock: "Hallo Welt")
+    # LLM-Response abwarten (Mock: "Hallo Welt")
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"message\"]').length === 1"
         " && !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
 
-    # Aufnahme-Puffer wurde verworfen: kein STT-Aufruf, und spaeter wird auch
-    # kein transkribierter Text in die geleerte Chat-Zeile eingefuegt
+    # Recording buffer was discarded: no STT call, and later also
+    # no transcribed text inserted into the cleared chat line
     page.wait_for_timeout(1000)
     assert voice_state["stt_calls"] == 0, "Puffer wurde nach dem Senden doch transkribiert"
     assert page.locator(T["chat_input"]).input_value() == ""
@@ -206,15 +206,15 @@ def test_submit_stops_recording_and_clears_input_and_buffer(voice_page, base_url
 
 
 def test_speech_mode_radio_applies_immediately_without_save(voice_page, base_url, llm_expect):
-    """Firefox-artig (kein SpeechRecognition, speechSynthesis vorhanden): Auswahl von
-    System-API im Settings-Overlay blendet das Mikrofon sofort aus (ohne Speichern),
-    der Speaker bleibt (TTS verfuegbar) und das Label nennt die fehlende Richtung;
-    Abbrechen stellt den gespeicherten Modus wieder her."""
+    """Firefox-artig (no SpeechRecognition, speechSynthesis vorhanden): Selection von
+    System API in the settings overlay hides the microphone immediately (without saving),
+    the Speaker remains (TTS verfuegbar) and the Label nennt the fehlende Richtung;
+    Abort stellt the gespeicherten Mode again her."""
     page, _ = voice_page
-    # Firefox hat kein SpeechRecognition, aber speechSynthesis
+    # Firefox has no SpeechRecognition, aber speechSynthesis
     page.add_init_script("window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined;")
     _setup_with_answer(page, base_url, llm_expect, "voice-radio@example.com")
-    # Voice-Companion gestubbt ok + Modus "server" -> Mic und Speaker sichtbar
+    # Voice-Companion stubbed ok + Mode "server" -> Mic and Speaker visible
     page.locator(MIC).wait_for(state="visible")
     page.locator(TTS_BTN).first.wait_for(state="visible")
 
@@ -222,12 +222,12 @@ def test_speech_mode_radio_applies_immediately_without_save(voice_page, base_url
     page.click(T["settings_btn"])
     page.wait_for_selector(f'{T["settings_overlay"]}.open')
     page.click('[data-testid="set-speech-system"]')
-    # ohne Speichern: Mic verschwindet sofort, Speaker bleibt, Label pro Richtung
+    # without saving: mic disappears immediately, speaker remains, label per direction
     page.locator(MIC).wait_for(state="hidden")
     assert page.locator(TTS_BTN).first.is_visible()
     assert page.locator('[data-testid="speech-status"]').inner_text() == "Nur TTS verfügbar"
 
-    # Abbrechen ohne Speichern: persistierter Modus (server) wird wiederhergestellt
+    # Abort without Save: persistierter Mode (server) is wiederhergestellt
     page.click('[data-testid="set-cancel"]')
     page.wait_for_selector(f'{T["settings_overlay"]}:not(.open)', state="attached")
     page.locator(MIC).wait_for(state="visible")

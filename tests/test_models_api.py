@@ -31,7 +31,7 @@ def test_models_crud_roundtrip(client, auth_headers, app, config):
     assert m["host"] == "192.168.1.10"
     assert m["port"] == "8000"
     assert m["model"] == "gpt-x"
-    assert "api_key" not in m  # Secret nie in der Antwort
+    assert "api_key" not in m  # secret never in the response
 
     got = client.get(f"/api/settings/models/{m['id']}", headers=auth_headers).json()
     assert got == m
@@ -48,16 +48,16 @@ def test_models_crud_roundtrip(client, auth_headers, app, config):
     assert res.status_code == 200
     assert res.json()["model"] == "gpt-y"
     assert res.json()["port"] == "9000"
-    assert res.json()["host"] == "192.168.1.10"  # nicht gesendete Felder bleiben
+    assert res.json()["host"] == "192.168.1.10"  # not gesendete Felder remain
 
-    # leerer api_key aendert nichts (write-only), neues api_key wird gespeichert aber nie ausgeliefert
+    # empty api_key changes nothing (write-only), new api_key is saved but never returned
     client.put(f"/api/settings/models/{m['id']}", json={"api_key": ""}, headers=auth_headers)
     got = client.get(f"/api/settings/models/{m['id']}", headers=auth_headers).json()
     assert "api_key" not in got
     stored = client.get("/api/settings/models", headers=auth_headers).json()
     assert "sk-neu" not in str(stored)
 
-    # api_key liegt in der per-user DB (nur Test-Code liest direkt, siehe AGENTS.md)
+    # api_key lives in the per-user DB (only test code reads it directly, see AGENTS.md)
     user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         row = dbq.q_get_llm_model(con, m["id"])
@@ -79,11 +79,11 @@ def test_first_model_becomes_default_and_delete_reassigns_default(client, auth_h
     res = client.put("/api/settings", json={"default_model_id": str(m2["id"])}, headers=auth_headers)
     assert res.json()["default_model_id"] == str(m2["id"])
 
-    # default loeschen -> default_model_id zeigt auf das verbleibende Tile
+    # default delete -> default_model_id zeigt on the verbleibende Tile
     assert client.delete(f"/api/settings/models/{m2['id']}", headers=auth_headers).status_code == 204
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == str(m1["id"])
 
-    # letztes Tile loeschen -> default_model_id leer
+    # letztes Tile delete -> default_model_id leer
     assert client.delete(f"/api/settings/models/{m1['id']}", headers=auth_headers).status_code == 204
     assert client.get("/api/settings", headers=auth_headers).json()["default_model_id"] == ""
 
@@ -95,8 +95,8 @@ def test_models_unknown_id_404(client, auth_headers):
 
 
 def test_legacy_llm_settings_migrate_into_tile(client, auth_headers, app, config):
-    """Migration: flache user_settings-Keys (base/host/port/model/api_key) landen in einem
-    Tile, default_model_id zeigt darauf, die Legacy-Keys werden entfernt."""
+    """Migration: flat user_settings keys (base/host/port/model/api_key) land in a
+    Tile, default_model_id zeigt darauf, the Legacy-Keys are entfernt."""
     user = single_user_identity(config.secret)
     with app.state.db.user_db(user) as con:
         dbq.q_set_user_setting(con, "host", "10.1.2.3")
@@ -116,7 +116,7 @@ def test_legacy_llm_settings_migrate_into_tile(client, auth_headers, app, config
 
     settings = client.get("/api/settings", headers=auth_headers).json()
     assert settings["default_model_id"] == str(models[0]["id"])
-    assert settings["theme"] == "dark"  # Nicht-LLM-Settings bleiben erhalten
+    assert settings["theme"] == "dark"  # Not-LLM-Settings remain erhalten
 
     with app.state.db.user_db(user) as con:
         stored = dbq.q_get_user_settings(con)
@@ -163,7 +163,7 @@ def test_connection_test_uses_body_overrides(client, auth_headers, monkeypatch):
 
 
 def test_connection_test_uses_tile_values(client, auth_headers, monkeypatch):
-    """Ohne explizite base/api_key gewinnt das referenzierte Tile (gespeicherter api_key)."""
+    """Without explizite base/api_key gewinnt the referenzierte Tile (gespeicherter api_key)."""
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -177,7 +177,7 @@ def test_connection_test_uses_tile_values(client, auth_headers, monkeypatch):
     assert res.json()["ok"] is True
     assert seen["url"] == "http://tile.test:8000/v1/models"
     assert seen["auth"] == "Bearer sk-tile"
-    # Body-Werte schlagen das Tile
+    # Body-Werte schlagen the Tile
     res = client.post(
         "/api/settings/models/test",
         json={"model_id": m["id"], "base": "http://override.test/v1", "api_key": "sk-body"},
@@ -212,7 +212,7 @@ def test_connection_test_http_401_is_reported_as_invalid_key(client, auth_header
     body = res.json()
     assert body["ok"] is False
     assert "401" in body["detail"] and "API-Schlüssel" in body["detail"]
-    # Upstream-Body darf nicht durchgereicht werden
+    # Upstream-Body darf not durchgereicht are
     assert "bad key" not in body["detail"]
 
 
@@ -236,7 +236,7 @@ def test_connection_test_other_http_error_keeps_status(client, auth_headers, mon
 
 
 def test_connection_test_model_available(client, auth_headers, monkeypatch):
-    """GET /models listet das Modell -> ok mit Verfuegbarkeits-Hinweis."""
+    """GET /models listet the Model -> ok with Verfuegbarkeits-Note."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
@@ -246,43 +246,43 @@ def test_connection_test_model_available(client, auth_headers, monkeypatch):
     res = client.post("/api/settings/models/test", json={"model_id": m["id"], "model": "gpt-x"}, headers=auth_headers)
     assert res.json()["ok"] is True
     assert "gpt-x" in res.json()["detail"] and "verfügbar" in res.json()["detail"]
-    # die Modell-Liste kommt mit -> Client kann bei leerem Modell-Feld ein Dropdown bauen
+    # the Model-Liste kommt with -> Client can at leerem Model-Feld a Dropdown bauen
     assert res.json()["models"] == ["gpt-x", "gpt-y"]
 
 
 def test_connection_test_model_not_offered_is_differentiated(client, auth_headers, monkeypatch):
-    """Server erreichbar + Key ok, aber Modell fehlt in /models -> eigene Meldung."""
+    """Server reachable + key ok, but model missing in /models -> dedicated message."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": "anderes-modell"}]})
 
     _mock_llm_models(monkeypatch, handler)
     m = _create_model(client, auth_headers, model="gpt-x")
-    # explizit gesendetes Modell fehlt in /models -> eigene Meldung
+    # explicitly sent model missing in /models -> dedicated message
     res = client.post("/api/settings/models/test", json={"model_id": m["id"], "model": "gpt-x"}, headers=auth_headers)
     body = res.json()
     assert body["ok"] is False
     assert "nicht verfügbar" in body["detail"] and "gpt-x" in body["detail"]
-    assert "anderes-modell" in body["detail"]  # angebotene Modelle als Hinweis
+    assert "anderes-modell" in body["detail"]  # angebotene Models as Note
     assert body["models"] == ["anderes-modell"]
 
 
 def test_connection_test_without_model_only_checks_reachability(client, auth_headers, monkeypatch):
-    """Leeres Modell (kein body.model): kein Modell-Fehler, egal was /models meldet -
-    die Liste kommt als models zurueck (Dropdown im Modal)."""
+    """Empty model (no body.model): no model error, no matter what /models reports -
+    the list comes back as models (dropdown in the modal)."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": "nur-dieses"}]})
 
     _mock_llm_models(monkeypatch, handler)
-    # weder model_id noch body.model (neues Tile, Feld leer)
+    # neither model_id nor body.model (new tile, field empty)
     res = client.post("/api/settings/models/test", json={}, headers=auth_headers)
     body = res.json()
     assert body["ok"] is True
     assert "nicht verfügbar" not in body["detail"]
     assert body["models"] == ["nur-dieses"]
 
-    # vorhandenes Tile ohne body.model: ebenfalls nur Erreichbarkeit + Tile-Verbindungsdaten
+    # vorhandenes Tile without body.model: ebenfalls only Erreichbarkeit + Tile-Verbindungsdaten
     m = _create_model(client, auth_headers, model="gpt-x")
     seen = {}
 
@@ -305,7 +305,7 @@ def test_connection_test_body_model_is_validated_against_list(client, auth_heade
 
     _mock_llm_models(monkeypatch, handler)
     m = _create_model(client, auth_headers, model="gpt-x")
-    # explizit gesendetes Modell wird geprueft
+    # explizit gesendetes Model is checked
     res = client.post(
         "/api/settings/models/test", json={"model_id": m["id"], "model": "nur-dieses"}, headers=auth_headers
     )

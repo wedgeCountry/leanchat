@@ -1,9 +1,9 @@
-"""Unit-Tests fuers serverseitige Request-Filtern (app/services/llm.py).
+"""Unit tests for server-side request filtering (app/services/llm.py).
 
-Der LLM-Response-Stream wird bewusst nicht gefiltert: Anzeige-Settings
-(``show_reasoning``/``show_tool_output``) wirken clientseitig (visibility.js),
-damit Reasoning/Tool-Calls/Tool-Ergebnisse trotz abgewählter Anzeige in der
-per-user DB persistiert werden (Regression: siehe tests/test_chat_api.py).
+The LLM response stream is deliberately not filtered: display settings
+(``show_reasoning``/``show_tool_output``) act client-side (visibility.js),
+so that reasoning/tool calls/tool results are persisted in the
+per-user DB despite deselected display (regression: see tests/test_chat_api.py).
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Smoke-Tests fuer die App-Factory und das Static-Mounting (app/main.py)."""
+"""Smoke tests for the app factory and the static mounting (app/main.py)."""
 
 from __future__ import annotations
 

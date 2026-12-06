@@ -20,7 +20,7 @@ class MessageIn(BaseModel):
 
 
 class MessageOut(Message):
-    # persistierte Messages haben immer eine id
+    # persisted messages always have an id
     id: int
 
 
@@ -35,7 +35,7 @@ class SessionIn(BaseModel):
 
 
 class SessionRename(BaseModel):
-    # Leer/Whitespace-only ist erlaubt: der Router behaelt dann den alten Namen.
+    # Empty/whitespace-only is allowed: the router then keeps the old name.
     name: str = Field(max_length=120)
 
 
@@ -45,14 +45,14 @@ class SessionOut(Session):
 
 class SessionSettingsIn(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20000)
-    # model_id als String (key/value-Speicher); leer = Standard-Tile des Users
+    # model_id as string (key/value store); empty = the user's default tile
     model_id: str | None = Field(default=None, max_length=20)
 
 
 class SessionSettingsOut(BaseModel):
     session_id: str = ""
     system_prompt: str = ""
-    # model_id als String (key/value-Speicher); leer = Standard-Tile des Users
+    # model_id as string (key/value store); empty = the user's default tile
     model_id: str = ""
 
 
@@ -62,33 +62,33 @@ class SessionDetail(SessionOut):
 
 
 class MessageMetaOut(BaseModel):
-    # Leichtes Manifest pro Message: id=None kennzeichnet die Live-Message (offener Stream-Block)
+    # Lightweight manifest per message: id=None marks the live message (open stream block)
     id: int | None = None
     ts: int
     generating: bool = False
 
 
 class SessionManifestOut(SessionOut):
-    """Leichtes Sync-Manifest: Session-Flags + (id, ts, generating) pro Message, ohne Inhalte."""
+    """Lightweight sync manifest: session flags + (id, ts, generating) per message, no content."""
 
     messages: list[MessageMetaOut] = Field(default_factory=list)
 
 
 class LiveMessageOut(BaseModel):
-    """Aktueller offener Stream-Block einer laufenden Generierung (Poll-Fallback ohne SSE)."""
+    """Current open stream block of a running generation (poll fallback without SSE)."""
 
     seq: int
     message: Message
 
 
 class VisitIn(BaseModel):
-    """Serverseitig gemerkter Seitenaufruf (z. B. In-App-View "/#s/<id>" der SPA)."""
+    """Server-side recorded page visit (e.g. in-app view "/#s/<id>" of the SPA)."""
 
     path: str = Field(min_length=1, max_length=2048)
 
 
 class SettingsIn(BaseModel):
-    # default_model_id zeigt auf ein llm_models-Tile (String wie im key/value-Speicher)
+    # default_model_id points to an llm_models tile (string as in the key/value store)
     default_model_id: str | None = Field(default=None, max_length=20)
     system_prompt: str | None = None
     theme: Literal["light", "dark"] | None = None
@@ -137,10 +137,10 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     session_id: str = Field(max_length=64)
-    # Modell/Verbindung kommen serverseitig aus dem gewaehlten llm_models-Tile
-    # (Session-model_id, sonst default_model_id, sonst Server-Defaults)
+    # model/connection come server-side from the selected llm_models tile
+    # (session model_id, else default_model_id, else server defaults)
     stream: bool = True
-    # veraltet: die Chat-History wird serverseitig aus der Session-DB gebaut (build_llm_context)
+    # deprecated: the chat history is built server-side from the session DB (build_llm_context)
     messages: list[ChatMessage] = Field(default_factory=list, max_length=500)
 
 
@@ -158,7 +158,7 @@ class LlmModelIn(BaseModel):
     host: str | None = Field(default=None, max_length=255)
     port: str | None = Field(default=None, max_length=5)
     base: str | None = Field(default=None, max_length=500)
-    # write-only wie frueher api_key in SettingsIn: nie in LlmModelOut; leerer String aendert nichts
+    # write-only like the former api_key in SettingsIn: never in LlmModelOut; empty string changes nothing
     api_key: str | None = Field(default=None, max_length=500)
     model: str | None = Field(default=None, max_length=200)
 
@@ -173,7 +173,7 @@ class LlmModelOut(BaseModel):
 
 
 class LlmModelTestIn(BaseModel):
-    # optionale Tile-Referenz: base/api_key/model aus dem Body gewinnen sonst gegen das Tile
+    # optional tile reference: base/api_key/model from the body win over the tile otherwise
     model_id: int | None = None
     base: str | None = None
     api_key: str | None = None

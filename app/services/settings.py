@@ -1,8 +1,8 @@
-"""Setting-Keys (Single Source of Truth) + Defaults und Umwandlung DB-String <-> bool.
+"""Setting keys (single source of truth) + defaults and conversion DB string <-> bool.
 
-``BOOL_SETTINGS``/``STRING_SETTING_KEYS`` definieren die Keys einmalig; die API-Models
-in app/models.py und das Frontend (static/js/settingsKeys.js) werden dagegen geprueft
-(Import-Zeit-Assert unten bzw. Test in tests/test_settings_api.py).
+``BOOL_SETTINGS``/``STRING_SETTING_KEYS`` define the keys once; the API models
+in app/models.py and the frontend (static/js/settingsKeys.js) are checked against them
+(import-time assert below resp. test in tests/test_settings_api.py).
 """
 
 from __future__ import annotations
@@ -27,21 +27,21 @@ BOOL_SETTINGS: dict[str, bool] = {
     "keep_keyboard_open": True,
 }
 
-# LLM-Verbindungsdaten liegen nicht mehr als flache Keys hier, sondern in der
-# Tabelle llm_models (siehe LlmModel in app/domain.py); default_model_id zeigt auf
-# das Standard-Tile (user_settings), das neue Sessions ohne eigenes model_id nutzen.
+# LLM connection data no longer lives here as flat keys, but in the llm_models
+# table (see LlmModel in app/domain.py); default_model_id points to the default tile
+# (user_settings) that new sessions without their own model_id use.
 STRING_SETTING_KEYS: tuple[str, ...] = ("default_model_id", "system_prompt", "theme", "speech_mode")
-# system_prompt darf per leerem String geloescht werden
+# system_prompt may be cleared with an empty string
 CLEARABLE_WITH_EMPTY: frozenset[str] = frozenset({"system_prompt"})
 
-# Session-Settings (pro Session, key/value in der Tabelle session_settings)
+# Session settings (per session, key/value in the session_settings table)
 SESSION_SETTING_KEYS: tuple[str, ...] = ("system_prompt", "model_id")
-# system_prompt/model_id duerfen per leerem String geloescht werden (model_id leer = Standard-Tile)
+# system_prompt/model_id may be cleared with an empty string (empty model_id = default tile)
 SESSION_CLEARABLE_WITH_EMPTY: frozenset[str] = frozenset({"system_prompt", "model_id"})
 
 
 def resolve_system_prompt(session_settings: dict[str, str], stored: dict[str, str]) -> str:
-    """Effektiver System-Prompt: ein nicht-leerer Session-Prompt gewinnt, sonst der globale Settings-Prompt."""
+    """Effective system prompt: a non-empty session prompt wins, else the global settings prompt."""
     prompt = (session_settings.get("system_prompt") or "").strip()
     return prompt or (stored.get("system_prompt") or "")
 
@@ -60,13 +60,13 @@ DEFAULT_SPEECH_MODE = "server"
 
 
 def stored_speech_mode(stored: dict[str, str]) -> str:
-    """Gueltiger Speech-Modus aus den gespeicherten Settings (Default: server)."""
+    """Valid speech mode from the stored settings (default: server)."""
     value = stored.get("speech_mode")
     return value if value in SPEECH_MODES else DEFAULT_SPEECH_MODE
 
 
 def base_from_host_port(host: str, port: str) -> str | None:
-    """Berechnete Base-URL aus Host/Port: http://<host>[:<port>]/v1."""
+    """Computed base URL from host/port: http://<host>[:<port>]/v1."""
     host = (host or "").strip()
     if not host:
         return None
@@ -75,14 +75,14 @@ def base_from_host_port(host: str, port: str) -> str | None:
 
 
 def default_base_url(config: AppConfig) -> str:
-    """Base-URL aus den Server-Defaults (LEANCHAT_LLM_HOST/PORT)."""
+    """Base URL from the server defaults (LEANCHAT_LLM_HOST/PORT)."""
     base = base_from_host_port(config.default_llm_host, config.default_llm_port)
     assert base is not None  # default_llm_host ist nicht leer (min_length=1)
     return base
 
 
 def model_base_url(model: LlmModel, config: AppConfig) -> str:
-    """Base-URL eines Tiles: aus host/port berechnet > gespeicherte base > Server-Default."""
+    """Base URL of a tile: computed from host/port > stored base > server default."""
     return base_from_host_port(model.host, model.port) or model.base or default_base_url(config)
 
 
@@ -92,10 +92,10 @@ def resolve_llm_connection(
     models: list[LlmModel],
     config: AppConfig,
 ) -> LlmConnection:
-    """Single Source of Truth fuer die effektive LLM-Verbindung eines Chat-Requests.
+    """Single source of truth for the effective LLM connection of a chat request.
 
-    Prioritaet: Session-model_id > User-default_model_id > Server-Defaults (ohne Tile).
-    Ungueltige/fehlende Tile-Referenzen fallen auf die naechste Stufe zurueck.
+    Priority: session model_id > user default_model_id > server defaults (without tile).
+    Invalid/missing tile references fall back to the next level.
     """
     by_id = {m.id: m for m in models}
     for source, key in ((session_settings, "model_id"), (user_settings, "default_model_id")):
@@ -112,7 +112,7 @@ def resolve_llm_connection(
 
 
 def _base_annotation(annotation: Any) -> Any:
-    """Union (inkl. ``X | None``) auf den Nicht-None-Teil reduzieren."""
+    """Reduce a union (incl. ``X | None``) to the non-None part."""
     args = get_args(annotation)
     if args:
         non_none = [a for a in args if a is not type(None)]
@@ -122,7 +122,7 @@ def _base_annotation(annotation: Any) -> Any:
 
 
 def _field_names(model: type[BaseModel], kind: type[Any]) -> set[str]:
-    """Namen aller Model-Felder, deren Annotation ``kind`` ist (bei str inkl. Literal-Felder)."""
+    """Names of all model fields whose annotation is ``kind`` (for str incl. literal fields)."""
     names: set[str] = set()
     for name, info in model.model_fields.items():
         base = _base_annotation(info.annotation)
@@ -132,9 +132,9 @@ def _field_names(model: type[BaseModel], kind: type[Any]) -> set[str]:
 
 
 def _assert_api_models_match() -> None:
-    """Import-Zeit-Check: die API-Models in app/models.py duerfen nicht von den
-    Setting-Keys hier abweichen (sonst wuerde z. B. ein neuer BOOL_SETTINGS-Eintrag
-    im Settings-Response landen, den SettingsOut nicht kennt, oder nie persistiert)."""
+    """Import-time check: the API models in app/models.py must not deviate from the
+    setting keys here (otherwise e.g. a new BOOL_SETTINGS entry would end up in the
+    settings response that SettingsOut does not know, or would never be persisted)."""
     from ..models import SessionSettingsIn, SessionSettingsOut, SettingsIn, SettingsOut
 
     assert set(BOOL_SETTINGS) == _field_names(SettingsIn, bool), "SettingsIn: Bool-Felder != BOOL_SETTINGS"
@@ -143,7 +143,7 @@ def _assert_api_models_match() -> None:
     assert _field_names(SettingsOut, str) == set(STRING_SETTING_KEYS), "SettingsOut: String-Felder != STRING_SETTING_KEYS"
     assert set(CLEARABLE_WITH_EMPTY) <= set(STRING_SETTING_KEYS), "CLEARABLE_WITH_EMPTY enthaelt unbekannte Keys"
     assert set(SESSION_SETTING_KEYS) == _field_names(SessionSettingsIn, str), "SessionSettingsIn: String-Felder != SESSION_SETTING_KEYS"
-    # session_id ist zusaetzlich in der Antwort, damit der Client sie nicht selbst einsetzen muss
+    # session_id is additionally in the response, so the client does not have to set it itself
     assert _field_names(SessionSettingsOut, str) == set(SESSION_SETTING_KEYS) | {"session_id"}, "SessionSettingsOut: String-Felder != SESSION_SETTING_KEYS + session_id"
     assert set(SESSION_CLEARABLE_WITH_EMPTY) <= set(SESSION_SETTING_KEYS), "SESSION_CLEARABLE_WITH_EMPTY enthaelt unbekannte Keys"
 

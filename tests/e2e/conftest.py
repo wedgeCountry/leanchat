@@ -14,9 +14,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 E2E_DIR = Path(__file__).resolve().parent
 E2E_SECRET = "e2e-secret"
 
-# Init-Skript, das speechSynthesis/SpeechSynthesisUtterance stubbt (System-TTS ohne echtes
-# Audio in headless Chromium); Zaehler liegen auf window.__tts. speechSynthesis ist ein
-# getter-only Property auf window -> per defineProperty ueberschreiben (Zuweisung no-op).
+# Init script that stubs speechSynthesis/SpeechSynthesisUtterance (system TTS without real
+# audio in headless Chromium); counters live on window.__tts. speechSynthesis is a
+# getter-only property on window -> override via defineProperty (assignment is a no-op).
 SPEECH_STUB = """
 window.__tts = { speakCalls: 0, cancelCalls: 0 };
 Object.defineProperty(window, "speechSynthesis", {
@@ -47,21 +47,21 @@ def _wait_for_port(port: int, timeout: float = 15.0) -> None:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
             return
         except urllib.error.HTTPError:
-            return  # Server antwortet (z. B. 404 beim Mock-LLM) -> erreichbar
+            return  # server responds (e.g. 404 from the mock LLM) -> reachable
         except Exception:
             time.sleep(0.2)
     raise RuntimeError(f"Server auf Port {port} nicht erreichbar")
 
 
 def real_llm_requested() -> bool:
-    """Manueller Lauf gegen ein echtes LLM (Opt-in, nie automatisch)."""
+    """Manual run against a real LLM (opt-in, never automatic)."""
     return os.environ.get("LEANCHAT_E2E_REAL_LLM", "").lower() in ("1", "true", "yes")
 
 
 @pytest.fixture(scope="session")
 def mock_llm_port():
     if real_llm_requested():
-        yield None  # kein Mock: LEANCHAT_E2E_LLM_BASE kommt aus der Umgebung
+        yield None  # no mock: LEANCHAT_E2E_LLM_BASE comes from the environment
         return
     port = _free_port()
     proc = subprocess.Popen(
@@ -80,12 +80,12 @@ def mock_llm_port():
 
 @pytest.fixture(scope="session")
 def llm_expect(mock_llm_port):
-    """Erwartete LLM-Antworten je nach Modus (Mock vs. echtes LLM)."""
+    """Expected LLM responses depending on mode (mock vs. real LLM)."""
     if mock_llm_port is None:
         return {
-            "default": None,  # echtes LLM: beliebige nicht-leere Antwort
-            "file": "Krokodil-Ledertasche",  # Dateiinhalt muss in der Antwort stehen
-            "lorem": None,  # Lorem-ipsum-Datei: beliebige nicht-leere Antwort
+            "default": None,  # real LLM: any non-empty response
+            "file": "Krokodil-Ledertasche",  # file content must appear in the response
+            "lorem": None,  # Lorem ipsum file: any non-empty response
             "timeout_ms": 120000,
         }
     return {"default": "Hallo Welt", "file": "Krokodil-Ledertasche", "lorem": "Lorem ipsum", "timeout_ms": 30000}
@@ -93,16 +93,16 @@ def llm_expect(mock_llm_port):
 
 @pytest.fixture(scope="session")
 def server_port(mock_llm_port, tmp_path_factory):
-    # e2e-Tests pruefen Persistenz ausschliesslich ueber die oeffentliche API
-    # (GET /api/sessions/{id}); das Datenverzeichnis des Servers bleibt den Tests verborgen.
+    # e2e tests check persistence exclusively via the public API
+    # (GET /API/sessions/{id}); the server's data directory stays hidden from the tests.
     data_dir = tmp_path_factory.mktemp("leanchat-e2e-data")
     port = _free_port()
     if mock_llm_port is not None:
         llm_base = f"http://127.0.0.1:{mock_llm_port}/v1"
         api_key = "e2e-api-key"
     else:
-        # Dedizierte Variablen, damit der Lauf nie versehentlich aus der .env
-        # uebernommen wird: explizites Opt-in fuer den manuellen Real-LLM-Lauf.
+        # Dedicated variables so the run never accidentally inherits them from the .env
+        # explicit opt-in for the manual real-LLM run.
         llm_base = os.environ.get("LEANCHAT_E2E_LLM_BASE", "")
         api_key = os.environ.get("LEANCHAT_E2E_API_KEY", "")
         if not llm_base:
@@ -115,8 +115,8 @@ def server_port(mock_llm_port, tmp_path_factory):
         LEANCHAT_API_KEY=api_key,
         LEANCHAT_LLM_HOST=parsed.hostname or "127.0.0.1",
         LEANCHAT_LLM_PORT=str(parsed.port or ""),
-        # Loopback-Host pinnen, damit eine lokale .env (z. B. LEANCHAT_HOST=0.0.0.0)
-        # den SSRF-Schutz nicht ausschaltet und das Mock-LLM (127.0.0.1) blockiert
+        # Pin the loopback host so that a local .env (e.g. LEANCHAT_HOST=0.0.0.0)
+        # does not disable the SSRF protection and block the mock LLM (127.0.0.1)
         LEANCHAT_HOST="127.0.0.1",
     )
     proc = subprocess.Popen(

@@ -1,6 +1,6 @@
-"""GUI-Tests der User Journey mit Playwright (gegen lokales uvicorn + Mock-LLM).
+"""GUI tests of the user journey with Playwright (against a local uvicorn + mock LLM).
 
-Alle Selektoren laufen ueber die ``data-testid``-Attribute der UI-Elemente.
+All Selektoren laufen about the ``data-testid``-Attribute the UI-Elemente.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ T = {
 
 
 def _confirm_delete(page):
-    """Bestaetigt den Lösch-Overlay-Modal."""
+    """Bestaetigt the Delete-Overlay-Modal."""
     page.wait_for_selector(f'{T["confirm_overlay"]}.open')
     page.click(T["confirm_ok"])
     page.wait_for_selector(f'{T["confirm_overlay"]}:not(.open)', state="attached")
@@ -56,44 +56,44 @@ def _reasoning_bubble():
 
 
 def _api_detail(api_client, sid):
-    """Session-Detail inkl. Messages ueber die oeffentliche API - die API ist die
-    Quelle der Wahrheit fuer serverseitige Persistenz (die e2e-Tests duerfen nicht
-    direkt in die verschluesselten DB-Dateien schauen, damit die Persistenzschicht
-    austauschbar bleibt)."""
+    """Session detail incl. messages via the public API - the API is the
+    source of truth for server-side persistence (the e2e tests must not
+    directly into the encrypted DB files, so that the persistence layer
+    replaceable)."""
     res = api_client.get(f"/api/sessions/{sid}")
     assert res.status_code == 200, res.text
     return res.json()
 
 
 def _api_client(base_url):
-    """HTTP-Client fuer die oeffentliche API (kein Login noetig)."""
+    """HTTP client for the public API (no login needed)."""
     return httpx.Client(base_url=base_url, timeout=10)
 
 
 def _non_minimal(api_client):
-    """Minimalismus fuer die Test-Session deaktivieren (Default ist an): Bubble-Toolbar
-    (Kopfzeile mit Buttons) ist dann direkt sichtbar und klickbar, ohne Kontextmenue."""
+    """Disable minimalism for the test session (default is on): bubble toolbar
+    (header with buttons) is then directly visible and clickable, without context menu."""
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
 
 
 def _login(page, base_url):
-    # Kein Login noetig: die App oeffnet direkt
+    # No Login noetig: the App opens direkt
     page.goto(base_url)
     page.wait_for_selector(T["new_session"])
 
 
 def _open_panel(page):
-    """Klappt das Side-Panel auf (beim App-Start ist es eingeklappt); idempotent."""
+    """Klappt the Side panel on (when App-Start is it collapsed); idempotent."""
     if "hidden" in (page.locator(T["side_panel"]).get_attribute("class") or ""):
         page.click(T["panel_btn"])
     page.wait_for_selector(f'{T["side_panel"]}:not(.hidden)')
 
 
 def _chat_once(page, text, n, expect, timeout_ms, attach=None):
-    """Schickt die n-te Nachricht (optional mit Datei-Anhang) und wartet auf die LLM-Antwort.
+    """Sends the n-te Message (optional with File attachment) and waits on the LLM-Response.
 
-    ``expect=None`` wartet auf eine beliebige nicht-leere Antwort (echtes LLM).
+    ``expect=None`` waits for any non-empty response (real LLM).
     """
     if attach is not None:
         page.set_input_files('[data-testid="file-input"]', attach)
@@ -130,8 +130,8 @@ def _chat_once(page, text, n, expect, timeout_ms, attach=None):
 
 
 def test_full_user_journey(page, base_url, tmp_path, llm_expect):
-    # Setup: System-Prompt-Anzeige serverseitig deaktivieren
-    # (damit er in der Journey "am Anfang versteckt" ist).
+    # Setup: disable the system prompt display server-side
+    # (so that it is "hidden at the start" in the journey).
     api_client = _api_client(base_url)
     res = api_client.put("/api/settings", json={"show_system_prompt": False, "bubbles_deletable": True, "bubbles_minimal": False})
     assert res.status_code == 200, res.text
@@ -139,11 +139,11 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     # 1. Anmelden
     _login(page, base_url)
 
-    # 2. Beim ersten Start wird automatisch eine neue Session geoeffnet
+    # 2. On first start a new session is opened automatically
     _open_panel(page)
     page.wait_for_selector(f'{T["session_tile"]}.active')
 
-    # System-Prompt als erste Nachricht der Session seeden (ueber API, id 1 -> ganz oben).
+    # Seed the system prompt as the first message of the session (via API, id 1 -> at the very top).
     sessions = api_client.get("/api/sessions").json()
     sid = next(s["id"] for s in sessions if s["name"] == "Neue Session")
     res = api_client.post(
@@ -152,9 +152,9 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     )
     assert res.status_code == 201, res.text
 
-    # 3. Dreimal mit dem Agenten chatten (Mock-LLM); beim zweiten Chat hängt der
-    #    Nutzer eine Textdatei mit geheimem Wort an und fragt danach — das LLM
-    #    antwortet mit dem Dateiinhalt.
+    # 3. Chat with the agent three times (mock LLM); on the second chat the
+    #    user attaches a text file with a secret word and asks about it — the LLM
+    #    antwortet with the File content.
     secret_file = tmp_path / "geheim.txt"
     secret_file.write_text("Krokodil-Ledertasche", encoding="utf-8")
     _chat_once(page, "Nachricht 1", 1, llm_expect["default"], llm_expect["timeout_ms"])
@@ -166,10 +166,10 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
         page.locator(_bubble("assistant")).nth(1).locator('[data-testid="bubble-body"]').inner_text()
     )
 
-    # 3b. Persistenz ueber die API pruefen: Session-Eintrag und alle Messages (inkl.
-    #     Reasoning) sind serverseitig gespeichert, sobald die Antworten fertig sind
-    #     (sid wurde oben beim Seeden des System-Prompts ermittelt; die Session wurde
-    #     inzwischen per Auto-Rename umbenannt)
+    # 3b. Check persistence via the API: session entry and all messages (incl.
+    #     reasoning) are saved server-side as soon as the responses are finished
+    #     (sid was determined above when seeding the system prompt; the session was
+    #     was renamed via auto-rename in the meantime)
     detail = _api_detail(api_client, sid)
     assert detail["ts"] > 0, "Session-Eintrag mit ts muss existieren"
     msg_texts = [(m["role"], m["type"], m["text"]) for m in detail["messages"]]
@@ -178,7 +178,7 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     assert sum(1 for r, t, _ in msg_texts if r == "assistant" and t == "message") == 3
     assert any(t == "reasoning" for _, t, _ in msg_texts), "Reasoning-Messages muessen persistiert sein"
 
-    # 4. Neue Session erstellen und einmal chatten
+    # 4. Create a new session and chat once
     page.click(T["new_session"])
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid^=\"session-tile-\"]').length === 2"
@@ -186,7 +186,7 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     _chat_once(page, "Zweite Nachricht", 1, llm_expect["default"], llm_expect["timeout_ms"])
     assert page.locator(_bubble("user")).count() == 1
 
-    # 5. Erste Session umbenennen, zweite Session loeschen
+    # 5. Rename the first session, delete the second session
     tile_first = page.locator(T["session_tile"], has_text="Nachricht 1")
     tile_first.locator('[data-testid^="session-rename-btn-"]').click()
     rename_input = page.locator('[data-testid^="session-rename-input-"]')
@@ -201,8 +201,8 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
         "() => document.querySelectorAll('[data-testid^=\"session-tile-\"]').length === 1"
     )
 
-    # 6. In die erste Session gehen und die letzten zwei Nachrichten loeschen
-    #    (einmal Nutzernachricht, einmal LLM-Antwort)
+    # 6. Go into the first session and delete the last two messages
+    #    (einmal Nutzernachricht, einmal LLM-Response)
     page.locator(T["session_tile"], has_text="Journey Eins").locator('[data-testid^="session-name-"]').click()
     page.wait_for_selector(_bubble("user"))
     assert page.locator(_bubble("user")).count() == 3
@@ -219,8 +219,8 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
     assert page.locator(_bubble("user")).count() == 2
     assert page.locator(_bubble("assistant")).count() == 2
 
-    # 7. Settings oeffnen: System-Prompt ist am Anfang versteckt, nach dem
-    #    Aktivieren erscheint er als Message ganz oben im Chat
+    # 7. Settings open: System prompt is at the Anfang versteckt, after the
+    #    after enabling, it appears as a message at the very top of the chat
     page.click(T["burger_btn"])
     page.click(T["settings_btn"])
     page.wait_for_selector(f'{T["settings_overlay"]}.open')
@@ -238,29 +238,29 @@ def test_full_user_journey(page, base_url, tmp_path, llm_expect):
 
 
 def test_reasoning_bubbles_appear_before_response_and_are_collapsed(page, base_url, llm_expect):
-    """Testet, dass Reasoning-Bubbles vor den Antwort-Bubbles erscheinen und standardmäßig eingeklappt sind."""
+    """Tests that reasoning bubbles appear before the response bubbles and are collapsed by default."""
     # Setup
     _api_client(base_url)
 
     # 1. Anmelden
     _login(page, base_url)
 
-    # 2. Side-Panel aufklappen und neue Session eroeffnen
+    # 2. Expand the side panel and open a new session
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
 
-    # 3. Eine Nachricht senden - das Mock-LLM sendet reasoning_content und content
+    # 3. A Message send - the Mock LLM sendet reasoning_content and content
     page.fill(T["chat_input"], "Test Nachricht")
     page.click(T["send_btn"])
     
-    # Warten auf User-Bubble
+    # Warten on User bubble
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"user\"]').length === 1",
         timeout=llm_expect["timeout_ms"]
     )
     
-    # Warten auf Reasoning-Bubble und Message-Bubble vom Assistant
+    # Warten on Reasoning bubble and Message-Bubble of the Assistant
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"reasoning\"]').length === 1",
         timeout=llm_expect["timeout_ms"]
@@ -272,18 +272,18 @@ def test_reasoning_bubbles_appear_before_response_and_are_collapsed(page, base_u
         timeout=llm_expect["timeout_ms"]
     )
 
-    # 4. Prüfen, dass genau ein Reasoning-Bubble und ein Message-Bubble vom Assistant existieren
+    # 4. Check, that genau a Reasoning bubble and a Message-Bubble of the Assistant existieren
     reasoning_bubbles = page.locator(_reasoning_bubble())
     assistant_message_bubbles = page.locator(_bubble("assistant", "message"))
     
     assert reasoning_bubbles.count() == 1, "Es sollte genau ein Reasoning-Bubble existieren"
     assert assistant_message_bubbles.count() == 1, "Es sollte genau ein Message-Bubble vom Assistant existieren"
 
-    # 5. Prüfen, dass der Reasoning-Bubble vor dem Message-Bubble erscheint
+    # 5. Check, that the Reasoning bubble before the Message-Bubble appears
     all_bubbles = page.locator(f'{T["chat"]} > .bubble')
     bubble_elements = all_bubbles.element_handles()
     
-    # Finde die Positionen der Bubbles
+    # Finde the Positionen the Bubbles
     reasoning_index = -1
     message_index = -1
     
@@ -299,66 +299,66 @@ def test_reasoning_bubbles_appear_before_response_and_are_collapsed(page, base_u
     assert message_index != -1, "Message-Bubble nicht gefunden"
     assert reasoning_index < message_index, "Reasoning-Bubble sollte vor dem Message-Bubble erscheinen"
 
-    # 6. Prüfen, dass der Reasoning-Bubble standardmäßig eingeklappt ist
+    # 6. Check that the reasoning bubble is collapsed by default
     reasoning_bubble = reasoning_bubbles.first
     assert "collapsed" in reasoning_bubble.get_attribute("class"), "Reasoning-Bubble sollte standardmäßig eingeklappt sein"
     assert reasoning_bubble.get_attribute("data-mode") == "collapsed", "Reasoning-Bubble data-mode sollte 'collapsed' sein"
 
 
 def test_reasoning_bubbles_can_be_expanded(page, base_url, llm_expect):
-    """Testet, dass eingeklappte Reasoning-Bubbles ausgeklappt werden können."""
-    # Setup: User per API anlegen
+    """Tests that collapsed reasoning bubbles can be expanded."""
+    # Setup: create the user via the API
     api_client = _api_client(base_url)
     _non_minimal(api_client)
 
     # 1. Anmelden
     _login(page, base_url)
 
-    # 2. Side-Panel aufklappen und neue Session eroeffnen
+    # 2. Expand the side panel and open a new session
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
 
-    # 3. Eine Nachricht senden
+    # 3. A Message send
     page.fill(T["chat_input"], "Test zum Ausklappen")
     page.click(T["send_btn"])
     
-    # Warten auf User-Bubble
+    # Warten on User bubble
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"user\"]').length === 1",
         timeout=llm_expect["timeout_ms"]
     )
     
-    # Warten auf Reasoning-Bubble
+    # Warten on Reasoning bubble
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"reasoning\"]').length === 1",
         timeout=llm_expect["timeout_ms"]
     )
     
-    # Warten auf Message-Bubble und Streamende
+    # Warten on Message-Bubble and Streamende
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"message\"]').length === 1"
         " && !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"]
     )
 
-    # 4. Reasoning-Bubble finden und prüfen, dass er eingeklappt ist
+    # 4. Reasoning bubble finden and check, that er collapsed is
     reasoning_bubble = page.locator(_reasoning_bubble()).first
     assert "collapsed" in reasoning_bubble.get_attribute("class")
 
-    # 5. Auf den Toggle-Button klicken, um den Reasoning-Bubble auszuklappen
+    # 5. Click the toggle button to expand the reasoning bubble
     toggle_btn = reasoning_bubble.locator('[data-testid="bubble-toggle-btn"]')
     toggle_btn.click()
 
-    # 6. Erster Klick: collapsed -> normal (Reihenfolge normal -> full -> collapsed -> normal)
+    # 6. First click: collapsed -> normal (order normal -> full -> collapsed -> normal)
     page.wait_for_function(
         f"() => document.querySelector('{_reasoning_bubble()}').classList.contains('normal')",
         timeout=llm_expect["timeout_ms"]
     )
     assert reasoning_bubble.get_attribute("data-mode") == "normal", "Nach dem ersten Klick sollte der Mode 'normal' sein"
 
-    # 7. Zweiter Klick: normal -> collapsed (der kurze Reasoning-Text ist in normal nicht
-    # gekuerzt, also ist full == normal und wird uebersprungen)
+    # 7. Second click: normal -> collapsed (the short reasoning text is not
+    # gekuerzt, also is full == normal and is uebersprungen)
     toggle_btn.click()
     page.wait_for_function(
         f"() => document.querySelector('{_reasoning_bubble()}').classList.contains('collapsed')",
@@ -368,10 +368,10 @@ def test_reasoning_bubbles_can_be_expanded(page, base_url, llm_expect):
 
 
 def test_reasoning_bubble_streams_live_during_generation(page, base_url, llm_expect):
-    """Regression: Reasoning wird live gestreamt - das Thinking-Bubble erscheint, waehrend der
-    Stream laeuft (Abort-Button aktiv, noch keine DB-id = Live-Message id=null) und waechst
-    chunkweise; erst nach Stream-Ende bekommt es seine persistierte id (data-msg-id).
-    Mock-Keyword 'denkslow': 3 Reasoning-Chunks mit je 0.8s Pause, dann kurze Antwort."""
+    """Regression: Reasoning is live gestreamt - the Thinking bubble appears, while the
+    Stream runs (Abort-Button aktiv, still no DB-id = Live message id=null) and grows
+    chunkweise; erst after Stream-Ende bekommt it seine persistierte id (data-msg-id).
+    Mock keyword 'denkslow': 3 reasoning chunks with 0.8s pause each, then a short response."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (langsamer Reasoning-Stream)")
     api_client = _api_client(base_url)
@@ -383,17 +383,17 @@ def test_reasoning_bubble_streams_live_during_generation(page, base_url, llm_exp
     r = _reasoning_bubble()
     abort = "document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')"
     body_text = "(b.querySelector('[data-testid=\"bubble-body\"]')||{}).textContent"
-    # live: Bubble da, Stream laeuft, noch keine DB-id, erster Chunk sichtbar
+    # live: Bubble since, Stream runs, still no DB-id, erster Chunk visible
     page.wait_for_function(
         f"() => {{ const b = document.querySelector('{r}'); return !!b && !b.dataset.msgId && {abort} && {body_text}.includes('Denke Teil 1'); }}",
         timeout=llm_expect["timeout_ms"],
     )
-    # waechst live weiter (Teil 3), solange der Stream noch laeuft
+    # grows live weiter (Teil 3), as long as the Stream still runs
     page.wait_for_function(
         f"() => {{ const b = document.querySelector('{r}'); return !!b && !b.dataset.msgId && {abort} && {body_text}.includes('Denke Teil 3'); }}",
         timeout=llm_expect["timeout_ms"],
     )
-    # nach Stream-Ende: persistiert (data-msg-id) mit komplettem Text
+    # after Stream-Ende: persisted (data-msg-id) with komplettem Text
     page.wait_for_function(
         f"() => {{ const b = document.querySelector('{r}'); return !!b && !!b.dataset.msgId && !{abort} && {body_text}.includes('Denke Teil 3'); }}",
         timeout=llm_expect["timeout_ms"],
@@ -401,16 +401,16 @@ def test_reasoning_bubble_streams_live_during_generation(page, base_url, llm_exp
 
 
 def test_toolcall_and_toolresult_bubbles_are_collapsed_by_default(page, base_url, llm_expect):
-    """Toolcall- und Toolresult-Bubbles starten eingeklappt (collapsed), auch nach Reload;
-    Reihenfolge laut Stream (jeder Block mit eigenem Abschluss-Ts): Reasoning, Toolcall,
-    Toolresult vor der finalen Assistant-Message."""
+    """Toolcall- and Toolresult-Bubbles starten collapsed (collapsed), also after Reload;
+    Order according to the stream (each block with its own completion ts): reasoning, toolcall,
+    Toolresult before the finalen Assistant message."""
     _api_client(base_url)
     _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
 
-    # Mock-LLM antwortet in einem Stream mit reasoning, tool_call, tool_result (mehrzeilig) und content
+    # Mock LLM answers in a stream with reasoning, tool_call, tool_result (multi-line) and content
     page.fill(T["chat_input"], "Wetter in Berlin?")
     page.click(T["send_btn"])
     page.wait_for_function(
@@ -436,7 +436,7 @@ def test_toolcall_and_toolresult_bubbles_are_collapsed_by_default(page, base_url
     toolresult_body = page.locator(_bubble("assistant", "toolresult")).locator('[data-testid="bubble-body"]')
     assert toolresult_body.inner_text() == "get_weather: Z1 [...]", "mehrzeiliger Toolresult-Body muss auf 1 Zeile + [...] gekuerzt sein"
 
-    # Reihenfolge: Reasoning, Toolcall, Toolresult vor der finalen Assistant-Message
+    # Order: Reasoning, Toolcall, Toolresult before the finalen Assistant message
     order = page.evaluate(
         """() => [...document.querySelectorAll('[data-testid="chat"] > .bubble')].map(b => b.dataset.role + ":" + b.dataset.type)"""
     )
@@ -444,16 +444,16 @@ def test_toolcall_and_toolresult_bubbles_are_collapsed_by_default(page, base_url
 
 
 def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_expect):
-    """Einstellungen 'Tool-Ausgabe anzeigen'/'Reasoning anzeigen': Abwahlen + Speichern zeichnet
-    den Chat sofort neu (Tool- bzw. Reasoning-Bubbles verschwinden aus dem Canvas); serverseitig
-    persistiert und nach Reload weiterhin wirksam, erneutes Aktivieren holt die Bubbles zurueck."""
+    """Settings 'Tool output anzeigen'/'Reasoning anzeigen': Abwahlen + Save zeichnet
+    redraws the chat immediately (tool and reasoning bubbles disappear from the canvas); server-side
+    persisted and after Reload weiterhin wirksam, erneutes Enable holt the Bubbles zurueck."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
 
-    # Mock-LLM streamt reasoning, toolcall, toolresult und message
+    # Mock LLM streams reasoning, toolcall, toolresult and message
     page.fill(T["chat_input"], "Wetter in Berlin?")
     page.click(T["send_btn"])
     for type_ in ("reasoning", "toolcall", "toolresult"):
@@ -477,7 +477,7 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
         page.click(T["set_save"])
         page.wait_for_selector(f'{T["settings_overlay"]}:not(.open)', state="attached")
 
-    # 'Tool-Ausgabe anzeigen' abwahlen -> Toolcall/Toolresult-Bubbles muessen sofort verschwinden
+    # Deselect 'show tool output' -> toolcall/toolresult bubbles must disappear immediately
     set_bool_setting(T["set_show_tool"], False)
     page.wait_for_function(
         '() => document.querySelectorAll(\'[data-testid="chat"] .bubble[data-type="toolcall"]\').length === 0'
@@ -485,10 +485,10 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
         timeout=llm_expect["timeout_ms"],
     )
     assert chat_count("reasoning") == 1
-    assert chat_count("message") == 2  # User- + Assistant-Message
+    assert chat_count("message") == 2  # User- + Assistant message
     assert api_client.get("/api/settings").json()["show_tool_output"] is False
 
-    # Wieder aktivieren -> Tool-Bubbles erscheinen wieder
+    # Again enable -> Tool bubbles erscheinen again
     set_bool_setting(T["set_show_tool"], True)
     page.wait_for_function(
         '() => document.querySelectorAll(\'[data-testid="chat"] .bubble[data-type="toolcall"]\').length === 1'
@@ -496,7 +496,7 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
         timeout=llm_expect["timeout_ms"],
     )
 
-    # 'Reasoning anzeigen' abwahlen -> Reasoning-Bubble verschwindet, Tool-Bubbles bleiben
+    # 'Reasoning anzeigen' abwahlen -> Reasoning bubble disappears, Tool bubbles remain
     set_bool_setting(T["set_show_reasoning"], False)
     page.wait_for_function(
         '() => document.querySelectorAll(\'[data-testid="chat"] .bubble[data-type="reasoning"]\').length === 0',
@@ -506,7 +506,7 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
     assert chat_count("toolresult") == 1
     assert api_client.get("/api/settings").json()["show_reasoning"] is False
 
-    # Nach Reload: serverseitig gespeichert, Reasoning bleibt ausgeblendet, Tool wieder sichtbar
+    # After reload: saved server-side, reasoning stays hidden, tool visible again
     page.reload()
     page.wait_for_selector(f'{T["session_tile"]}.active')
     page.wait_for_function(
@@ -522,10 +522,10 @@ def test_show_tool_output_and_reasoning_toggles_redraw_chat(page, base_url, llm_
 
 
 def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, base_url, llm_expect):
-    """Regression: 'Tool-Ausgabe anzeigen' VOR dem Chat abwaehlen -> Tool-Bubbles bleiben
-    ausgeblendet, aber Toolcall/Toolresult landen trotzdem serverseitig in der DB (pruefbar
-    ueber die oeffentliche API GET /api/sessions/{id}); nach erneutem Einschalten erscheinen
-    die Bubbles (auch nach Reload), weil sie nie aus der Persistenz verschwunden sind."""
+    """Regression: 'Tool output anzeigen' Before the Chat deselect -> Tool bubbles remain
+    hidden, but toolcall/toolresult still land server-side in the DB (verifiable
+    via the public API GET /api/sessions/{id}); after re-enabling,
+    the bubbles appear (also after reload), because they never disappeared from the persistence."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     _open_panel(page)
@@ -544,11 +544,11 @@ def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, ba
     def chat_count(type_):
         return page.locator(f'{T["chat"]} .bubble[data-type="{type_}"]').count()
 
-    # 'Tool-Ausgabe anzeigen' AUS, bevor die erste Nachricht geschickt wird
+    # Deselect 'show tool output' BEFORE the first message is sent
     set_show_tool(False)
     assert api_client.get("/api/settings").json()["show_tool_output"] is False
 
-    # Mock-LLM streamt reasoning, toolcall, toolresult und message
+    # Mock LLM streams reasoning, toolcall, toolresult and message
     page.fill(T["chat_input"], "Wetter in Berlin?")
     page.click(T["send_btn"])
     page.wait_for_function(
@@ -559,16 +559,16 @@ def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, ba
         '() => document.querySelectorAll(\'[data-testid="chat"] .bubble[data-type="message"]\').length === 2',
         timeout=llm_expect["timeout_ms"],
     )
-    # Anzeige bleibt aus: keine Tool-Bubbles im Canvas ...
+    # Display stays off: no tool bubbles in the canvas ...
     assert chat_count("toolcall") == 0
     assert chat_count("toolresult") == 0
-    # ... aber serverseitig persistiert (oeffentliche API = Quelle der Wahrheit fuer die DB)
+    # ... but persisted server-side (public API = source of truth for the DB)
     detail = _api_detail(api_client, sid)
     types = {(m["role"], m["type"]) for m in detail["messages"]}
     assert ("assistant", "toolcall") in types
     assert ("assistant", "toolresult") in types
 
-    # 'Tool-Ausgabe anzeigen' wieder AN -> Tool-Bubbles erscheinen aus dem persistierten Stand
+    # Turn 'show tool output' back ON -> tool bubbles appear from the persisted state
     set_show_tool(True)
     page.wait_for_function(
         '() => document.querySelectorAll(\'[data-testid="chat"] .bubble[data-type="toolcall"]\').length === 1'
@@ -576,7 +576,7 @@ def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, ba
         timeout=llm_expect["timeout_ms"],
     )
 
-    # Nach Reload bleiben die Tool-Bubbles sichtbar (sie lagen die ganze Zeit in der DB)
+    # After reload the tool bubbles remain visible (they were in the DB the whole time)
     page.reload()
     page.wait_for_selector(f'{T["session_tile"]}.active')
     page.wait_for_function(
@@ -587,10 +587,10 @@ def test_tool_results_persisted_while_hidden_and_shown_after_reenabling(page, ba
 
 
 def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(page, base_url, llm_expect):
-    """LLM antwortet in einem Stream mit Reasoning -> Toolcall -> Toolresult -> Message, dann
-    nochmals Reasoning -> Toolcall -> Toolresult -> Message. Erwartet: je 2 Bubbles pro Typ,
-    exakt in dieser Reihenfolge (nichts wird akkumuliert/zu einer Bubble verschmolzen, nichts
-    wird versteckt); jeder Block erhaelt beim Typwechsel im Stream seinen eigenen Ts."""
+    """LLM answers in a stream with reasoning -> toolcall -> toolresult -> message, then
+    again reasoning -> toolcall -> toolresult -> message. Expected: 2 bubbles per type,
+    exactly in this order (nothing is accumulated/merged into one bubble, nothing
+    is hidden); each block gets its own ts on type change in the stream."""
     if llm_expect["default"] is None:
         pytest.skip("Doppel-Zyklus braucht den Mock-LLM (Trigger 'doppelzyklus')")
     api_client = _api_client(base_url)
@@ -605,12 +605,12 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
         timeout=llm_expect["timeout_ms"],
     )
 
-    # je 2 Bubbles pro Typ, alle 9 Bubbles sichtbar (nichts wird versteckt)
+    # je 2 Bubbles pro Typ, all 9 Bubbles visible (nothing is versteckt)
     for type_ in ("reasoning", "toolcall", "toolresult", "message"):
         assert page.locator(_bubble("assistant", type_)).count() == 2, f"zwei {type_}-Bubbles erwartet"
     assert page.locator(f'{T["chat"]} > .bubble:visible').count() == 9
 
-    # exakte Reihenfolge im DOM: R, TC, TR, M, R, TC, TR, M nach der User-Message
+    # exact order in the DOM: R, TC, TR, M, R, TC, TR, M after the user message
     expected_order = [
         "user:message",
         "assistant:reasoning", "assistant:toolcall", "assistant:toolresult", "assistant:message",
@@ -621,8 +621,8 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
     )
     assert order == expected_order, order
 
-    # Inhalte ueber die API: 8 getrennte Assistant-Messages in Stream-Reihenfolge
-    # (die beiden Messages sind NICHT zu einer Bubble verschmolzen)
+    # Contents via the API: 8 separate assistant messages in stream order
+    # (the two messages are NOT merged into one bubble)
     msgs = api_client.get(f"/api/sessions/{sid}").json()["messages"]
     assistant = [m for m in msgs if m["role"] == "assistant"]
     assert [m["type"] for m in assistant] == ["reasoning", "toolcall", "toolresult", "message"] * 2
@@ -636,11 +636,11 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
         "get_time: 12:00 Uhr",
         "Antwort zwei",
     ]
-    # jeder Block traegt einen eigenen, streng steigenden Abschluss-Zeitstempel
+    # each block carries its own strictly increasing completion timestamp
     ts_list = [m["ts"] for m in assistant]
     assert all(a < b for a, b in zip(ts_list, ts_list[1:])), f"ts muss pro Block steigen: {ts_list}"
 
-    # nach Reload bleibt die Reihenfolge erhalten
+    # after Reload remains the Order erhalten
     page.reload()
     page.wait_for_selector(f'{T["session_tile"]}.active')
     page.wait_for_function(
@@ -654,8 +654,8 @@ def test_double_reasoning_toolcall_cycle_renders_each_block_separately_in_order(
 
 
 def test_session_db_updated_immediately_when_user_message_sent(page, base_url, llm_expect):
-    """Session-Eintrag und User-Message muessen direkt nach dem Absenden serverseitig
-    persistiert sein (ueber die API sichtbar, noch bevor die LLM-Antwort fertig ist)."""
+    """Session entry and user message must be persisted server-side immediately after sending
+    (visible via the API, even before the LLM response is finished)."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     _open_panel(page)
@@ -674,12 +674,12 @@ def test_session_db_updated_immediately_when_user_message_sent(page, base_url, l
         timeout=llm_expect["timeout_ms"],
     )
 
-    # User-Message und aktualisierter Session-Timestamp sind jetzt schon persistiert
+    # User message and updated session timestamp are already persisted
     detail1 = _api_detail(api_client, sid)
     assert ("user", "message", "Sofort-Persistiert") in [(m["role"], m["type"], m["text"]) for m in detail1["messages"]]
     assert detail1["ts"] >= detail0["ts"], "Session-ts muss nach dem User-Message aktualisiert sein"
 
-    # Nach fertiger Antwort liegen auch Assistant-Messages in der DB
+    # After the finished response, assistant messages are in the DB
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"message\"]').length === 1"
         " && !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
@@ -691,8 +691,8 @@ def test_session_db_updated_immediately_when_user_message_sent(page, base_url, l
 
 
 def test_bubble_collapse_button_only_in_full_mode(page, base_url, llm_expect):
-    """Kein Resize-Griff mehr; im Modus 'full' sitzt unten rechts in der Bubble ein
-    Einklapp-Button, der auf 'collapsed' wechselt. Ausserdem: Kontext-Checkbox auch
+    """No more resize handle; in 'full' mode there is a collapse button at the bottom right of the bubble
+    that switches to 'collapsed'. Also: context checkbox also
     in Assistant-Bubbles."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange 'lang'-Antwort)")
@@ -712,18 +712,18 @@ def test_bubble_collapse_button_only_in_full_mode(page, base_url, llm_expect):
     )
     page.wait_for_timeout(500)
 
-    # Kontext-Checkbox auch in der Assistant-Bubble sichtbar
+    # Context checkbox also in the Assistant bubble visible
     ai_bubble = page.locator(_bubble("assistant", "message")).first
     assert ai_bubble.locator('[data-testid="bubble-context-chk"]').is_visible()
 
-    # Resize-Griff ist komplett entfernt
+    # Resize-Griff is komplett entfernt
     assert page.locator('[data-testid="bubble-resize-handle"]').count() == 0
 
     bubble = ai_bubble
     collapse_btn = bubble.locator('[data-testid="bubble-collapse-btn"]')
     toggle = bubble.locator('[data-testid="bubble-toggle-btn"]')
 
-    # normal: Einklapp-Button nicht sichtbar
+    # normal: Collapse button not visible
     assert bubble.get_attribute("data-mode") == "normal"
     assert not collapse_btn.is_visible()
 
@@ -733,7 +733,7 @@ def test_bubble_collapse_button_only_in_full_mode(page, base_url, llm_expect):
     )
     assert collapse_btn.is_visible()
 
-    # Einklapp-Button unten rechts klappt direkt auf collapsed zurueck
+    # Collapse button unten rechts klappt direkt on collapsed zurueck
     collapse_btn.click()
     page.wait_for_function(
         f"() => document.querySelector('{_bubble('assistant', 'message')}').getAttribute('data-mode') === 'collapsed'"
@@ -742,26 +742,26 @@ def test_bubble_collapse_button_only_in_full_mode(page, base_url, llm_expect):
 
 
 def test_startup_side_panel_collapsed_and_new_session_on_first_start(page, base_url, llm_expect):
-    """Beim App-Start (erstmalig und nach Refresh) ist das Side-Panel eingeklappt.
-    Existiert noch keine Session, wird automatisch eine neue geoeffnet; nach einem
-    Refresh bleibt die aktive Session erhalten und das Panel bleibt eingeklappt."""
+    """When App-Start (erstmalig and after Refresh) is the Side panel collapsed.
+    If no session exists yet, a new one is opened automatically; after a
+    Refresh remains the aktive Session erhalten and the Panel remains collapsed."""
     _api_client(base_url)
     _login(page, base_url)
 
-    # Erststart: Panel eingeklappt, genau eine Session existiert und ist aktiv
+    # Erststart: Panel collapsed, genau a Session existiert and is aktiv
     page.wait_for_selector(f'{T["side_panel"]}.hidden')
     page.wait_for_selector(f'{T["session_tile"]}.active', state="attached")
     assert page.locator(T["session_tile"]).count() == 1
 
-    # Eine Nachricht senden, damit nach dem Refresh der Session-Inhalt sichtbar ist
+    # Send a message so that after the refresh the session content is visible
     _chat_once(page, "Start-Nachricht", 1, llm_expect["default"], llm_expect["timeout_ms"])
 
-    # Refresh: Panel bleibt eingeklappt, keine neue Session wird angelegt,
-    # die aktive Session (mit ihren Bubbles) bleibt offen
+    # Refresh: panel stays collapsed, no new session is created,
+    # the active session (with its bubbles) stays open
     page.reload()
     page.wait_for_selector(T["chat_input"])
-    # hidden steckt schon im Markup: Das Panel ist ab dem ersten Render eingeklappt
-    # (kein kurzes Aufflackern, bevor das JS-Bootstrap die Klasse setzt)
+    # hidden is already in the markup: the panel is collapsed from the first render
+    # (no kurzes Aufflackern, before the JS-Bootstrap the Klasse setzt)
     side = page.locator(T["side_panel"])
     side.wait_for(state="attached")
     assert "hidden" in (side.get_attribute("class") or "")
@@ -808,43 +808,43 @@ LOREM_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "lorem_ipsum.txt"
 
 
 def test_file_upload_user_journey(page, base_url, llm_expect, mock_llm_port):
-    """User Journey Datei senden: Datei anhaengen/entfernen, Frage mit Anhang senden,
-    serverseitig verarbeiteter Inhalt landet vollstaendig im LLM-Request und die
-    Anhang-Referenz in der persistierten Message (API)."""
+    """User journey File send: File anhaengen/entfernen, Question with Attachment send,
+    server-side processed content lands completely in the LLM request and the
+    attachment reference in the persisted message (API)."""
     api_client = _api_client(base_url)
 
-    # 1. Anmelden, Side-Panel aufklappen und neue Session
+    # 1. Sign up, expand the side panel and open a new session
     _login(page, base_url)
     _open_panel(page)
     page.click(T["new_session"])
     page.wait_for_selector(f'{T["session_tile"]}.active')
     sid = api_client.get("/api/sessions").json()[0]["id"]
 
-    # 2. Datei anhaengen -> Chip mit Dateiname erscheint
+    # 2. File anhaengen -> Chip with Dateiname appears
     page.set_input_files('[data-testid="file-input"]', str(LOREM_FIXTURE))
     page.wait_for_selector('[data-testid="attachment-chip-0"]')
     assert page.locator('[data-testid="attachment-name-0"]').inner_text() == "lorem_ipsum.txt"
 
-    # 3. Anhang wieder entfernen -> Chip verschwindet; danach erneut anhaengen
+    # 3. Attachment again entfernen -> Chip disappears; then erneut anhaengen
     page.click('[data-testid="attachment-remove-btn-0"]')
     page.wait_for_selector('[data-testid^="attachment-chip-"]', state="detached")
     page.set_input_files('[data-testid="file-input"]', str(LOREM_FIXTURE))
     page.wait_for_selector('[data-testid="attachment-chip-0"]')
 
-    # 4. Frage zusammen mit der Datei senden; Mock-LLM antwortet auf den Dateiinhalt
+    # 4. Question zusammen with the File send; Mock LLM antwortet on the File content
     _chat_once(page, "Was steht in der Datei?", 1, llm_expect["lorem"], llm_expect["timeout_ms"])
 
-    # 4b. Nach dem Senden ist die Anhang-Liste ueber dem Eingabefeld geleert
+    # 4b. After the Send is the Attachment-Liste about the Input field geleert
     page.wait_for_selector('[data-testid^="attachment-chip-"]', state="detached", timeout=llm_expect["timeout_ms"])
 
-    # 5. User-Bubble enthaelt sowohl die Frage als auch den Anhang (Input geht nicht verloren)
+    # 5. User bubble contains sowohl the Question as also the Attachment (Input geht not verloren)
     user_bubble = page.locator(_bubble("user")).first
     assert "Was steht in der Datei?" in user_bubble.locator('[data-testid="bubble-body"]').inner_text()
     assert user_bubble.locator('[data-testid="bubble-attachment-name"]').inner_text() == "lorem_ipsum.txt"
 
-    # 6. Serverseitige Verarbeitung ueber die API: die User-Message traegt die
-    #    Anhang-Referenz (id + name); der Mock-LLM antwortet nur, wenn der volle
-    #    Dateiinhalt im Request gelandet ist (siehe _chat_once mit llm_expect["lorem"])
+    # 6. Server-side processing via the API: the user message carries the
+    #    attachment reference (id + name); the mock LLM only answers when the full
+    #    file content has landed in the request (see _chat_once with llm_expect["lorem"])
     user_msg = next(m for m in _api_detail(api_client, sid)["messages"] if m["role"] == "user")
     refs = user_msg["attachments"]
     assert refs and refs[0]["name"] == "lorem_ipsum.txt" and isinstance(refs[0]["id"], int)
@@ -852,7 +852,7 @@ def test_file_upload_user_journey(page, base_url, llm_expect, mock_llm_port):
         received = _llm_received(mock_llm_port)
         assert received, "Mock-LLM muss den Chat-Request aufgezeichnet haben"
         body = json.dumps(received[-1])
-        # zeilenweise vergleichen (im JSON-Body sind Newlines escapt)
+        # compare line by line (in the JSON body, newlines are escaped)
         for line in LOREM_FIXTURE.read_text(encoding="utf-8").splitlines():
             assert line in body, f"Dateiinhalt fehlt im LLM-Request: {line!r}"
 
@@ -865,20 +865,20 @@ def _new_named_session(page, api_client):
 
 
 def _llm_clear(port):
-    """Leert die Request-Aufzeichnung des Mock-LLM (POST /received/clear)."""
+    """Leert the Request-Aufzeichnung the Mock LLM (POST /received/clear)."""
     req = urllib.request.Request(f"http://127.0.0.1:{port}/received/clear", method="POST", data=b"")
     urllib.request.urlopen(req, timeout=5).read()
 
 
 def _llm_received(port):
-    """Alle vom Mock-LLM aufgezeichneten POST /chat/completions-Bodies (GET /received)."""
+    """All of the Mock LLM aufgezeichneten POST /chat/completions-Bodies (GET /received)."""
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/received", timeout=5) as res:
         return json.loads(res.read().decode())
 
 
 def test_abort_discards_inflight_block(page, base_url, llm_expect):
-    """Abbruch waehrend des Streams (Mock-LLM 'langsam'): der offene (in-flight) Block wird
-    verworfen und landet nicht in UI/API; kein Fehler-System-Message; generating=0."""
+    """Abort during the stream (mock LLM 'langsam'): the open (in-flight) block is
+    discarded and lands not in UI/API; no error system message; generating=0."""
     if llm_expect["default"] is None:
         pytest.skip("Abbruch-Test braucht den Mock-LLM (langsame Antwort)")
     api_client = _api_client(base_url)
@@ -887,7 +887,7 @@ def test_abort_discards_inflight_block(page, base_url, llm_expect):
 
     page.fill(T["chat_input"], "langsam bitte")
     page.click(T["send_btn"])
-    # Abbrechen, solange der zweite Mock-Chunk (10 s Pause) noch nicht da ist
+    # Abort while the second mock chunk (10 s pause) has not arrived yet
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
@@ -897,10 +897,10 @@ def test_abort_discards_inflight_block(page, base_url, llm_expect):
         "() => !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # Sicherstellen, dass "Teil B" nicht mehr nachgereicht wird
+    # Sicherstellen, that "Teil B" not mehr nachgereicht is
     page.wait_for_timeout(3000)
 
-    # offener Message-Block ("Teil A ") wurde verworfen: keine Assistant-Bubble in der UI
+    # open message block ("Part A ") was discarded: no assistant bubble in the UI
     assert page.locator(_bubble("assistant", "message")).count() == 0
 
     messages = _api_detail(api_client, sid)["messages"]
@@ -910,14 +910,14 @@ def test_abort_discards_inflight_block(page, base_url, llm_expect):
 
 
 def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
-    """Inline-Umbenennen: leerer Name behaelt den alten Namen, Escape bricht ab."""
+    """Inline rename: empty name keeps the old name, Escape cancels."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     _new_named_session(page, api_client)
 
     tile = page.locator(T["session_tile"]).first
 
-    # Leerer Name -> alter Name bleibt
+    # Empty name -> old name remains
     tile.locator('[data-testid^="session-rename-btn-"]').click()
     rename_input = page.locator('[data-testid^="session-rename-input-"]')
     rename_input.fill("")
@@ -926,7 +926,7 @@ def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
     page.wait_for_timeout(300)
     assert "Neue Session" in tile.locator('[data-testid^="session-name-"]').inner_text()
 
-    # Escape -> Aenderung wird verworfen
+    # Escape -> Aenderung is discarded
     tile.locator('[data-testid^="session-rename-btn-"]').click()
     rename_input = page.locator('[data-testid^="session-rename-input-"]')
     rename_input.fill("Verworfen")
@@ -935,7 +935,7 @@ def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
     page.wait_for_timeout(300)
     assert "Neue Session" in tile.locator('[data-testid^="session-name-"]').inner_text()
 
-    # Neuer Name -> wird uebernommen (serverseitig gepinnt: leer waere 200 + alter Name)
+    # New name -> is taken over (pinned server-side: empty would be 200 + old name)
     tile.locator('[data-testid^="session-rename-btn-"]').click()
     rename_input = page.locator('[data-testid^="session-rename-input-"]')
     rename_input.fill("Umbenannt")
@@ -949,7 +949,7 @@ def test_rename_empty_keeps_name_and_escape_cancels(page, base_url, llm_expect):
 
 
 def test_context_checkbox_persisted_across_reload(page, base_url, llm_expect):
-    """Kontext-Checkbox abwaehlen -> in_context=false serverseitig persistiert, auch nach Reload."""
+    """Context checkbox deselect -> in_context=false persisted server-side, also after reload."""
     api_client = _api_client(base_url)
     _non_minimal(api_client)
     _login(page, base_url)
@@ -972,9 +972,9 @@ def test_context_checkbox_persisted_across_reload(page, base_url, llm_expect):
 
 
 def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, llm_expect, mock_llm_port):
-    """Kontext-Checkbox abwaehlen (User-Message, Assistant-Message, Toolcall, Toolresult):
-    abwaehlte Nachrichten duerfen im naechsten LLM-Request nicht mehr vorkommen. Der Mock-LLM
-    zeichnet die Request-Bodies auf (GET /received) - gegen ein echtes LLM nicht testbar."""
+    """Context checkbox deselect (User message, Assistant message, Toolcall, Toolresult):
+    deselected messages must no longer appear in the next LLM request. The mock LLM
+    zeichnet the Request bodies on (GET /received) - against a echtes LLM not testbar."""
     if mock_llm_port is None:
         pytest.skip("Request-Aufzeichnung nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
     api_client = _api_client(base_url)
@@ -983,16 +983,16 @@ def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, l
     sid = _new_named_session(page, api_client)
 
     _llm_clear(mock_llm_port)
-    # Erste Runde: Mock-Default streamt reasoning + toolcall + toolresult + message
+    # First round: mock default streams reasoning + toolcall + toolresult + message
     _chat_once(page, "Erste Frage", 1, llm_expect["default"], llm_expect["timeout_ms"])
 
-    # User-Message, Assistant-Message, Toolcall und Toolresult abwaehlen (eigenstaendige ids/Checkboxen)
+    # User message, Assistant message, Toolcall and Toolresult deselect (eigenstaendige ids/Checkboxen)
     for role, type_ in [("user", "message"), ("assistant", "message"), ("assistant", "toolcall"), ("assistant", "toolresult")]:
         chk = page.locator(_bubble(role, type_)).first.locator('[data-testid="bubble-context-chk"]')
         assert chk.is_checked(), f"Checkbox {role}/{type_} soll initial aktiv sein"
         chk.uncheck()
 
-    # PATCH ist clientseitig fire-and-forget -> auf serverseitige Persistenz warten
+    # PATCH is client-side fire-and-forget -> wait for server-side persistence
     deadline = time.time() + 10
     while time.time() < deadline:
         msgs = api_client.get(f"/api/sessions/{sid}").json()["messages"]
@@ -1002,7 +1002,7 @@ def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, l
     else:
         raise AssertionError("in_context=false wurde nicht serverseitig persistiert")
 
-    # Zweite Runde: der naechste LLM-Request darf nur noch die neue User-Message enthalten
+    # Second round: the next LLM request may only contain the new user message
     _chat_once(page, "Zweite Frage", 2, llm_expect["default"], llm_expect["timeout_ms"])
     wire = _llm_received(mock_llm_port)[-1]["messages"]
     assert wire == [{"role": "user", "content": "Zweite Frage"}], wire
@@ -1012,10 +1012,10 @@ def test_context_checkbox_excludes_unselected_from_llm_request(page, base_url, l
 
 
 def test_delete_message_via_ui_persists_server_side_and_across_reload(page, base_url, llm_expect):
-    """Nachricht per Muellimer loeschen: Bubble sofort weg, serverseitig geloescht (ueber
-    die API sichtbar) und nach Reload weiterhin weg."""
+    """Delete message via trash icon: bubble gone immediately, deleted server-side (via
+    the API visible) and after Reload weiterhin weg."""
     api_client = _api_client(base_url)
-    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
+    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # default is now False
     assert res.status_code == 200, res.text
     _login(page, base_url)
     sid = _new_named_session(page, api_client)
@@ -1032,7 +1032,7 @@ def test_delete_message_via_ui_persists_server_side_and_across_reload(page, base
         msgs = api_client.get(f"/api/sessions/{sid}").json()["messages"]
         return not any(m["role"] == "user" for m in msgs)
 
-    # DELETE wird im Client awaited -> nur noch auf serverseitige Persistenz warten
+    # DELETE is awaited in the client -> only wait for server-side persistence
     deadline = time.time() + 10
     while time.time() < deadline and not _no_user_msg():
         time.sleep(0.2)
@@ -1048,14 +1048,14 @@ def test_delete_message_via_ui_persists_server_side_and_across_reload(page, base
 
 
 def test_delete_last_user_message_shows_resend_on_new_last_without_reload(page, base_url, llm_expect):
-    """Regression: Loescht man die letzte User-Message, muss der 'Erneut senden'-Button an der
-    nun letzten User-Bubble sofort erscheinen (ohne Reload). Grund: resendBtn/editBtn wurden
-    bisher nur beim Anlegen der Bubble erzeugt, wenn sie gerade die letzte User-Message war —
-    jetzt existieren sie fuer alle User-Messages und werden nur per Klasse (u-hidden) umgeschaltet."""
+    """Regression: if you delete the last user message, the 'resend' button on the
+    now-last user bubble immediately (without reload). Reason: resendBtn/editBtn were
+    previously only created when the bubble was created, if it was just the last user message —
+    they now exist for all user messages and are only toggled via class (u-hidden)."""
     if llm_expect["default"] is None:
         pytest.skip("Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
-    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
+    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # default is now False
     assert res.status_code == 200, res.text
     _login(page, base_url)
     _new_named_session(page, api_client)
@@ -1069,7 +1069,7 @@ def test_delete_last_user_message_shows_resend_on_new_last_without_reload(page, 
     assert users.nth(0).locator(resend_btn).evaluate("el => getComputedStyle(el).display") == "none", "nur die letzte User-Bubble darf resend zeigen"
     assert users.nth(1).locator(resend_btn).evaluate("el => getComputedStyle(el).display") != "none"
 
-    # letzte User-Message loeschen -> die erste wird zur letzten und muss resend sofort zeigen
+    # delete last user message -> the first becomes the last and must show resend immediately
     users.nth(1).locator('[data-testid="bubble-delete-btn"]').click()
     _confirm_delete(page)
     page.wait_for_function(
@@ -1082,12 +1082,12 @@ def test_delete_last_user_message_shows_resend_on_new_last_without_reload(page, 
 
 
 def test_deleted_messages_excluded_from_llm_request(page, base_url, llm_expect, mock_llm_port):
-    """Geloeschte Nachrichten (User-Message + Assistant-Message) duerfen im naechsten LLM-Request
-    nicht mehr vorkommen; das Toolcall/Toolresult-Paar und die neue Nachricht bleiben erhalten."""
+    """Deleted messages (user message + assistant message) must not appear in the next LLM request
+    no longer appear; the toolcall/toolresult pair and the new message remain."""
     if mock_llm_port is None:
         pytest.skip("Request-Aufzeichnung nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
     api_client = _api_client(base_url)
-    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # Default ist jetzt False
+    res = api_client.put("/api/settings", json={"bubbles_deletable": True, "bubbles_minimal": False})  # default is now False
     assert res.status_code == 200, res.text
     _login(page, base_url)
     sid = _new_named_session(page, api_client)
@@ -1095,7 +1095,7 @@ def test_deleted_messages_excluded_from_llm_request(page, base_url, llm_expect, 
     _llm_clear(mock_llm_port)
     _chat_once(page, "Erste Frage", 1, llm_expect["default"], llm_expect["timeout_ms"])
 
-    # User-Message und Assistant-Message per UI loeschen
+    # User message and Assistant message per UI delete
     for role, type_ in [("user", "message"), ("assistant", "message")]:
         page.locator(_bubble(role, type_)).first.locator('[data-testid="bubble-delete-btn"]').click()
         _confirm_delete(page)
@@ -1109,7 +1109,7 @@ def test_deleted_messages_excluded_from_llm_request(page, base_url, llm_expect, 
     else:
         raise AssertionError("DELETE wurde nicht serverseitig persistiert")
 
-    # Zweite Runde senden (User-Bubbles 0 -> 1, Assistant-Messages 0 -> 1)
+    # Second round send (user bubbles 0 -> 1, assistant messages 0 -> 1)
     page.fill(T["chat_input"], "Zweite Frage")
     page.click(T["send_btn"])
     page.wait_for_function(
@@ -1124,14 +1124,14 @@ def test_deleted_messages_excluded_from_llm_request(page, base_url, llm_expect, 
     assert "Zweite Frage" in joined
     assert "Erste Frage" not in joined, "geloeschte User-Message darf nicht im LLM-Request stehen"
     assert "Hallo Welt" not in joined, "geloeschte Assistant-Message darf nicht im LLM-Request stehen"
-    # nicht geloeschtes Toolcall/Toolresult-Paar der ersten Runde bleibt im Request erhalten
+    # the not-deleted toolcall/toolresult pair of the first round remains in the request
     assert any(m.get("tool_calls") for m in wire)
     assert any(m.get("role") == "tool" for m in wire)
 
 
 def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_url, llm_expect, mock_llm_port):
-    """Reload mitten in der Generierung (Mock-LLM 'langsam'): Abbrechen-Button statt Senden-Button
-    muss sichtbar sein (send-btn traegt die Klasse 'abort'); Abbrechen setzt serverseitig generating=0."""
+    """Reload in the middle of the generation (mock LLM 'langsam'): abort button instead of send button
+    must be visible (send-btn carries the class 'abort'); abort sets generating=0 server-side."""
     if mock_llm_port is None:
         pytest.skip("langsamer Stream nur beim Mock-LLM (Real-LLM-Lauf aktiv)")
     api_client = _api_client(base_url)
@@ -1146,7 +1146,7 @@ def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_
     )
     assert api_client.get(f"/api/sessions/{sid}").json()["generating"] is True
 
-    # Reload mitten im Stream: Generierung laeuft serverseitig weiter, Abbrechen statt Senden sichtbar
+    # Reload mid-stream: generation continues server-side, abort instead of send visible
     page.reload()
     page.wait_for_selector(T["chat_input"], timeout=llm_expect["timeout_ms"])
     page.wait_for_function(
@@ -1158,7 +1158,7 @@ def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_
     assert page.locator('[data-testid="abort-side-btn"]').is_visible()
     assert api_client.get(f"/api/sessions/{sid}").json()["generating"] is True
 
-    # Abbrechen (send-btn ist im Abort-Modus) -> generating=0 serverseitig
+    # Abort (send-btn is in abort mode) -> generating=0 server-side
     page.click(T["send_btn"])
     page.wait_for_function(
         "() => !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
@@ -1171,7 +1171,7 @@ def test_reload_during_generation_shows_abort_and_cancel_clears_flag(page, base_
 
 
 def test_theme_setting_persists_across_reload(page, base_url, llm_expect):
-    """Theme 'dark' ueber das Settings-Overlay setzen -> html.dark + serverseitig gespeichert."""
+    """Set theme 'dark' via the settings overlay -> html.dark + saved server-side."""
     api_client = _api_client(base_url)
     _login(page, base_url)
 
@@ -1193,7 +1193,7 @@ def test_theme_setting_persists_across_reload(page, base_url, llm_expect):
 
 
 def test_switch_between_sessions(page, base_url, llm_expect):
-    """Zwei Sessions mit eigenen Nachrichten: Wechsel ueber die Tiles zeigt die richtigen Bubbles."""
+    """Two sessions with their own messages: switching via the tiles shows the right bubbles."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     _new_named_session(page, api_client)
@@ -1217,41 +1217,41 @@ def _input_value_is(page, value):
 
 
 def test_drafts_are_per_session(page, base_url, llm_expect):
-    """Composer-Entwurf ist pro Session: Wechsel laedt den Entwurf der Ziel-Session (kein
-    Uebertrag in die andere Session), Rueckkehr stellt den eigenen Entwurf wieder her,
-    Senden loescht ihn; der Entwurf ueberlebt einen Reload (localStorage)."""
+    """Composer-Draft is pro Session: Wechsel loads the Draft the Ziel-Session (no
+    transfer into the other session), returning restores the own draft again,
+    Sending deletes it; the draft survives a reload (localStorage)."""
     api_client = _api_client(base_url)
     _login(page, base_url)
     sid_a = api_client.get("/api/sessions").json()[0]["id"]  # automatisch angelegte Session
-    sid_b = _new_named_session(page, api_client)  # zweite Session, danach aktiv
+    sid_b = _new_named_session(page, api_client)  # second session, then active
 
     def open_tile(sid):
         page.locator(f'[data-testid="session-tile-{sid}"] [data-testid="session-name-{sid}"]').click()
         page.wait_for_selector(f'[data-testid="session-tile-{sid}"].active')
 
-    # Entwurf in Session B tippen, zu Session A wechseln: Composer leer (kein Uebertrag)
+    # Type draft in session B, switch to session A: composer empty (no transfer)
     page.fill(T["chat_input"], "Entwurf B")
     open_tile(sid_a)
     _input_value_is(page, "")
 
-    # Entwurf in Session A tippen, zurueck zu B: Entwurf B ist wieder da
+    # Type draft in session A, back to B: draft B is there again
     page.fill(T["chat_input"], "Entwurf A")
     open_tile(sid_b)
     _input_value_is(page, "Entwurf B")
 
-    # Reload: aktiver Session-Entwurf bleibt erhalten (localStorage + sessionStorage)
+    # Reload: aktiver Session-Draft remains erhalten (localStorage + sessionStorage)
     page.reload()
     page.wait_for_selector(T["chat_input"])
     _input_value_is(page, "Entwurf B")
     _open_panel(page)
 
-    # Zurueck zu A, Entwurf senden -> Entwurf dieser Session wird geloescht
+    # Back to A, send draft -> this session's draft is deleted
     open_tile(sid_a)
     _input_value_is(page, "Entwurf A")
     _chat_once(page, "Entwurf A", 1, llm_expect["default"], llm_expect["timeout_ms"])
     _input_value_is(page, "")
 
-    # Wechsel zu B: Entwurf B unberuehrt; zurueck zu A: gesendeter Entwurf bleibt weg
+    # Switch to B: draft B untouched; back to A: sent draft stays gone
     open_tile(sid_b)
     _input_value_is(page, "Entwurf B")
     open_tile(sid_a)
@@ -1259,9 +1259,9 @@ def test_drafts_are_per_session(page, base_url, llm_expect):
 
 
 def test_resend_last_user_message(page, base_url, llm_expect):
-    """Erneut-senden-Button nur auf der letzten User-Bubble: wie Bearbeiten ohne
-    Text-Aenderung - die Nachricht wird gepatcht, alle Nachrichten danach (alte
-    Assistenten-Antworten) werden geloescht und die Antwort neu generiert."""
+    """Resend button only on the last user bubble: like edit without
+    Text-Aenderung - the Message is patched, all Messages then (alte
+    assistant responses) are deleted and the response is generated anew."""
     api_client = _api_client(base_url)
     _non_minimal(api_client)
     _login(page, base_url)
@@ -1272,22 +1272,22 @@ def test_resend_last_user_message(page, base_url, llm_expect):
 
     user_bubbles = page.locator(_bubble("user"))
     assert user_bubbles.count() == 2
-    # Resend-Button nur auf der letzten User-Bubble sichtbar
+    # Resend button only visible on the last user bubble
     assert page.locator(f'{_bubble("user")} [data-testid="bubble-resend-btn"]:visible').count() == 1
     resend = user_bubbles.last.locator('[data-testid="bubble-resend-btn"]')
     assert resend.count() == 1
 
-    # Kein Bestaetigungs-Modal (wie beim Inline-Edit, siehe 54fc9b6): die
-    # Nachricht wird direkt gepatcht, Folgemessages geloescht, neu generiert.
+    # No Bestaetigungs-Modal (as when Inline-Edit, siehe 54fc9b6): the
+    # message is patched directly, follow-up messages deleted, generated anew.
     resend.click()
 
-    # Generierung startet ...
+    # Generation startet ...
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\\\"send-btn\\\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # ... und endet: weiterhin 2 User-Bubbles (keine neue angehaengt), die alte
-    # zweite Assistenten-Antwort wurde geloescht und neu generiert
+    # ... and ends: still 2 user bubbles (no new one appended), the old
+    # second assistant response was deleted and generated anew
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\\\"chat\\\"] .bubble[data-role=\\\"user\\\"]').length === 2"
         " && document.querySelectorAll('[data-testid=\\\"chat\\\"] .bubble[data-role=\\\"assistant\\\"][data-type=\\\"message\\\"]').length === 2"
@@ -1295,8 +1295,8 @@ def test_resend_last_user_message(page, base_url, llm_expect):
         timeout=llm_expect["timeout_ms"],
     )
 
-    # API: weiterhin genau 2 User-Messages (kein Duplikat), genau eine Assistenten-
-    # Antwort nach der letzten User-Nachricht (die alte zweite Antwort ist weg)
+    # API: weiterhin genau 2 User-Messages (no Duplikat), genau a Assistenten-
+    # response after the last user message (the old second response is gone)
     msgs = _api_detail(api_client, sid)["messages"]
     user_msgs = [m for m in msgs if m["role"] == "user"]
     assert [m["text"] for m in user_msgs] == ["Erste Frage", "Zweite Frage"]
@@ -1307,10 +1307,10 @@ def test_resend_last_user_message(page, base_url, llm_expect):
 
 
 def test_edit_last_user_message(page, base_url, llm_expect):
-    """Edit-Button nur auf der letzten User-Bubble: Overlay-Modal im Bubble-Stil
-    (Textarea + Senden/Abbrechen; Enter sendet, Esc bricht ab) - beim Absenden wird
-    die Nachricht gepatcht, alle Nachrichten danach (Assistenten-Antworten) gelöscht
-    und neu generiert; Abbrechen ändert nichts."""
+    """Edit button only on the last user bubble: overlay modal in bubble style
+    (textarea + send/abort; Enter sends, Esc cancels) - on submit the
+    the message patched, all messages after that (assistant responses) deleted
+    and generated anew; abort changes nothing."""
     api_client = _api_client(base_url)
     _non_minimal(api_client)
     _login(page, base_url)
@@ -1321,7 +1321,7 @@ def test_edit_last_user_message(page, base_url, llm_expect):
     assert page.locator(_bubble("user")).count() == 2
     assert page.locator(_bubble("assistant")).count() == 2
 
-    # Edit-Button ist nur auf der letzten User-Bubble sichtbar
+    # Edit button is only visible on the last user bubble
     assert page.locator(f'{_bubble("user")} [data-testid="bubble-edit-btn"]:visible').count() == 1
     assert page.locator(_bubble("user")).last.locator('[data-testid="bubble-edit-btn"]:visible').count() == 1
     assert page.locator(_bubble("user")).first.locator('[data-testid="bubble-edit-btn"]:visible').count() == 0
@@ -1329,7 +1329,7 @@ def test_edit_last_user_message(page, base_url, llm_expect):
     overlay = '[data-testid="edit-overlay"]'
     edit_input = f'{overlay} [data-testid="bubble-edit-input"]'
 
-    # Klick oeffnet das Edit-Overlay (kein Inline-Edit mehr in der Bubble); Composer bleibt leer
+    # Click opens the edit overlay (no more inline edit in the bubble); composer stays empty
     last_user = page.locator(_bubble("user")).last
     h_before = last_user.bounding_box()["height"]
     last_user.locator('[data-testid="bubble-edit-btn"]').click()
@@ -1339,39 +1339,39 @@ def test_edit_last_user_message(page, base_url, llm_expect):
     assert page.locator(edit_input).input_value() == "Zweite Frage"
     assert page.locator(T["chat_input"]).input_value() == ""
 
-    # Escape bricht ab: Overlay schliesst, Bubble bleibt unveraendert
+    # Escape cancels: overlay closes, bubble remains unchanged
     page.locator(edit_input).press("Escape")
     page.wait_for_selector(f"{overlay}:not(.open)", state="attached")
     assert "Zweite Frage" in last_user.locator('[data-testid="bubble-body"]').inner_text()
     assert page.locator(T["chat_input"]).input_value() == ""
 
-    # Abbrechen-Button im Overlay: dasselbe ohne Aenderung
+    # Abort button in the overlay: same without changes
     last_user.locator('[data-testid="bubble-edit-btn"]').click()
     page.wait_for_selector(f"{overlay}.open")
     page.locator(f'{overlay} [data-testid="bubble-edit-cancel-btn"]').click()
     page.wait_for_selector(f"{overlay}:not(.open)", state="attached")
     assert "Zweite Frage" in last_user.locator('[data-testid="bubble-body"]').inner_text()
 
-    # Erneut oeffnen, Text aendern und per Senden-Button absenden
+    # Reopen, change the text and submit via the send button
     last_user.locator('[data-testid="bubble-edit-btn"]').click()
     page.wait_for_selector(f"{overlay}.open")
     page.locator(edit_input).fill("Zweite Frage (bearbeitet)")
     page.locator(f'{overlay} [data-testid="bubble-edit-send-btn"]').click()
 
-    # Kein Bestaetigungsdialog beim Bearbeiten: Generierung startet direkt
+    # No Bestaetigungsdialog when Edit: Generation startet direkt
     assert page.locator(f'{T["confirm_overlay"]}.open').count() == 0
-    # (Senden-Button wird zum Abbrechen-Button) ...
+    # (Send-Button is to the Abort-Button) ...
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\\\"send-btn\\\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # ... und endet mit genau einer neuen Assistenten-Antwort
+    # ... and ends with exactly one new assistant response
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid=\\\"chat\\\"] .bubble[data-role=\\\"assistant\\\"][data-type=\\\"message\\\"]').length === 2"
         " && !document.querySelector('[data-testid=\\\"send-btn\\\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # User-Bubbles bleiben 2, die letzte traegt den bearbeiteten Text, Overlay ist wieder zu
+    # User bubbles remain 2, the last carries the edited text, overlay is closed again
     page.wait_for_function(
         f"() => [...document.querySelectorAll('{T['chat']} .bubble[data-role=\\\"user\\\"]')]"
         " .some(b => b.querySelector('[data-testid=\\\"bubble-body\\\"]').textContent.includes('Zweite Frage (bearbeitet)'))",
@@ -1381,8 +1381,8 @@ def test_edit_last_user_message(page, base_url, llm_expect):
     assert page.locator(_bubble("user")).count() == 2
     assert "Erste Frage" in page.locator(_bubble("user")).first.locator('[data-testid="bubble-body"]').inner_text()
 
-    # API: Text wurde geaendert (alte Fassung weg), alte Assistenten-Antwort der
-    # zweiten Frage geloescht, genau eine neue Antwort nach der bearbeiteten Nachricht
+    # API: text was changed (old version gone), old assistant response of the
+    # second question deleted, exactly one new response after the edited message
     msgs = _api_detail(api_client, sid)["messages"]
     user_msgs = [m for m in msgs if m["role"] == "user"]
     assert len(user_msgs) == 2
@@ -1394,7 +1394,7 @@ def test_edit_last_user_message(page, base_url, llm_expect):
 
 
 def test_long_message_bubble_clamp_cycle(page, base_url, llm_expect):
-    """Lange Assistant-Nachricht (Mock 'lang'): normal (10 Zeilen + [...]) -> full -> collapsed -> normal."""
+    """Long assistant message (mock 'lang'): normal (10 lines + [...]) -> full -> collapsed -> normal."""
     if llm_expect["default"] is None:
         pytest.skip("Clamp-Test braucht den Mock-LLM (lange Antwort)")
     api_client = _api_client(base_url)
@@ -1414,7 +1414,7 @@ def test_long_message_bubble_clamp_cycle(page, base_url, llm_expect):
     body = bubble.locator('[data-testid="bubble-body"]')
     toggle = bubble.locator('[data-testid="bubble-toggle-btn"]')
 
-    # normal: auf 10 Zeilen gekuerzt
+    # normal: on 10 Lines gekuerzt
     assert bubble.get_attribute("data-mode") == "normal"
     assert body.inner_text().endswith("[...]")
     assert "Zeile 15" not in body.inner_text()
@@ -1440,14 +1440,14 @@ def test_long_message_bubble_clamp_cycle(page, base_url, llm_expect):
 
 
 def test_expand_mode_survives_stream_completion(page, base_url, llm_expect):
-    """Regression: lange Antwort streamt in Chunks (Mock 'vielechunks'); klappt der Nutzer
-    die Live-Bubble waehrend des Streams auf 'full', darf der Modus nicht auf 'normal'
-    zurueckfallen, sobald der Stream endet und der Poll den persistierten Stand laedt
-    (Key-Wechsel live-<idx> -> msg-<id> baut die Bubble neu)."""
+    """Regression: long response streams in chunks (mock 'vielechunks'); if the user
+    the Live bubble while the Streams on 'full', darf the Mode not on 'normal'
+    zurueckfallen, as soon as the Stream endet and the Poll the persistierten Stand loads
+    (key change live-<idx> -> msg-<id> rebuilds the bubble)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Antwort in Chunks)")
     api_client = _api_client(base_url)
-    # Minimalismus aus: der Expand-Button (Chevron im Bubble-Head) ist sonst display:none
+    # Minimalism off: the expand button (chevron in the bubble head) is otherwise display:none
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
     _login(page, base_url)
@@ -1458,7 +1458,7 @@ def test_expand_mode_survives_stream_completion(page, base_url, llm_expect):
     page.click(T["send_btn"])
     bubble = _bubble("assistant", "message")
     send_btn = '[data-testid="send-btn"]'
-    # Live-Bubble waehrend des Streams, deren Text in 'normal' gekuerzt ist (>10 Zeilen)
+    # Live bubble during the stream whose text is clamped in 'normal' (>10 lines)
     page.wait_for_function(
         f"() => {{ const b = document.querySelector('{bubble}');"
         f" const body = b && b.querySelector('[data-testid=\"bubble-body\"]');"
@@ -1472,13 +1472,13 @@ def test_expand_mode_survives_stream_completion(page, base_url, llm_expect):
         timeout=llm_expect["timeout_ms"],
     )
 
-    # Stream-Ende abwarten (Abort-Button wechselt zurueck auf Senden)
+    # Stream-Ende abwarten (Abort-Button wechselt zurueck on Send)
     page.wait_for_function(
         f"() => document.querySelectorAll('{bubble}').length === 1"
         f" && !document.querySelector('{send_btn}').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # persistierte Bubble (data-msg-id gesetzt = Key msg-<id>, nicht mehr live) behaelt 'full'
+    # persisted bubble (data-msg-id set = key msg-<id>, no longer live) keeps 'full'
     page.wait_for_function(
         f"() => {{ const b = document.querySelector('{bubble}');"
         f" return b && !!b.dataset.msgId && b.getAttribute('data-mode') === 'full'; }}",
@@ -1488,7 +1488,7 @@ def test_expand_mode_survives_stream_completion(page, base_url, llm_expect):
 
 
 def test_collapsed_bubble_caps_single_long_line_at_one_rendered_row(page, base_url, llm_expect):
-    """Eine einzige sehr lange (umbrechende) Zeile: im collapsed-Modus genau eine gerenderte GUI-Zeile."""
+    """A single very long (wrapping) line: in collapsed mode exactly one rendered GUI line."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Einzeiler-Antwort)")
     api_client = _api_client(base_url)
@@ -1506,14 +1506,14 @@ def test_collapsed_bubble_caps_single_long_line_at_one_rendered_row(page, base_u
 
     bubble = page.locator(_bubble("assistant", "message")).first
     toggle = bubble.locator('[data-testid="bubble-toggle-btn"]')
-    toggle.click()  # normal -> full (bzw. bei ungekuerztem Text direkt -> collapsed, full == normal)
+    toggle.click()  # normal -> full (bzw. at ungekuerztem Text direkt -> collapsed, full == normal)
     if bubble.get_attribute("data-mode") != "collapsed":
         toggle.click()  # -> collapsed
     page.wait_for_function(
         f"() => document.querySelector('{_bubble('assistant', 'message')}').getAttribute('data-mode') === 'collapsed'",
         timeout=llm_expect["timeout_ms"],
     )
-    # gerenderte Hoehe des Bodys <= eine line-height (CSS line-clamp: 1)
+    # gerenderte Height the Bodys <= a line-height (CSS line-clamp: 1)
     one_row = page.evaluate(
         """() => {
              const b = document.querySelector('[data-testid="chat"] .bubble[data-role="assistant"][data-type="message"] .bubbleBody');
@@ -1525,9 +1525,9 @@ def test_collapsed_bubble_caps_single_long_line_at_one_rendered_row(page, base_u
 
 
 def test_collapse_keeps_scroll_position_when_scrolled_up(page, base_url, llm_expect):
-    """Hochgescrollt eine lange Bubble einklappen: die Ansicht darf nicht ans untere
-    Ende springen, sondern bleibt an der oberen Viewport-Kante stehen (bzw. landet an
-    der kollabierten Bubble, wenn die Kante mitten in der Bubble war)."""
+    """Collapsing a long bubble while scrolled up: the view must not jump to the bottom
+    end, but stays at the top viewport edge (or lands on
+    the collapsed bubble if the edge was in the middle of the bubble)."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM (lange Antworten)")
     api_client = _api_client(base_url)
@@ -1535,7 +1535,7 @@ def test_collapse_keeps_scroll_position_when_scrolled_up(page, base_url, llm_exp
     _login(page, base_url)
     _new_named_session(page, api_client)
 
-    # vier lange Antworten -> Chat hoch genug zum Scrollen
+    # four long responses -> chat tall enough to scroll
     n_assist = "document.querySelectorAll('[data-testid=\"chat\"] .bubble[data-role=\"assistant\"][data-type=\"message\"]').length"
     for i in range(1, 5):
         page.fill(T["chat_input"], "lang")
@@ -1546,7 +1546,7 @@ def test_collapse_keeps_scroll_position_when_scrolled_up(page, base_url, llm_exp
             timeout=llm_expect["timeout_ms"],
         )
 
-    # erste Assistant-Bubble voll ausklappen (normal -> full), dann hochscrollen
+    # fully expand the first assistant bubble (normal -> full), then scroll up
     first = f"document.querySelectorAll('{_bubble('assistant', 'message')}')[0]"
     page.locator(_bubble("assistant", "message")).first.locator('[data-testid="bubble-toggle-btn"]').click()
     page.wait_for_function(f"() => {first}.getAttribute('data-mode') === 'full'")
@@ -1578,9 +1578,9 @@ def test_collapse_keeps_scroll_position_when_scrolled_up(page, base_url, llm_exp
 
 
 def test_llm_streaming_is_visible_bit_by_bit_in_ui(page, base_url, llm_expect):
-    """Streaming-Nachweis End-to-End im Browser: der Mock-LLM sendet 4 Chunks mit je 0.4 s
-    Pause ('chunky'); die Assistant-Bubble muss den Text stufenweise aufbauen — der Nutzer
-    sieht den Stream fortschreiten, nicht erst das Endergebnis."""
+    """Streaming proof end-to-end in the browser: the mock LLM sends 4 chunks with 0.4 s each
+    Pause ('chunky'); the Assistant bubble muss the Text stufenweise aufbauen — the Nutzer
+    sieht the Stream fortschreiten, not erst the Endergebnis."""
     if llm_expect["default"] is None:
         pytest.skip("Chunky-Streaming-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -1590,7 +1590,7 @@ def test_llm_streaming_is_visible_bit_by_bit_in_ui(page, base_url, llm_expect):
     page.fill(T["chat_input"], "chunky bitte")
     page.click(T["send_btn"])
 
-    # Assistant-Bubble erscheint, sobald der erste Chunk da ist
+    # assistant bubble appears as soon as the first chunk is there
     page.wait_for_selector(_bubble("assistant", "message"), timeout=llm_expect["timeout_ms"])
     body = page.locator(_bubble("assistant", "message")).first.locator('[data-testid="bubble-body"]')
     seen = set()
@@ -1601,7 +1601,7 @@ def test_llm_streaming_is_visible_bit_by_bit_in_ui(page, base_url, llm_expect):
         if "Delta" in txt:
             break
         if not page.locator(T["send_btn"]).evaluate("el => el.classList.contains('abort')"):
-            seen.add(body.inner_text())  # finaler Stand nach Generierungsende
+            seen.add(body.inner_text())  # finaler Stand after Generierungsende
             break
         time.sleep(0.05)
 
@@ -1612,11 +1612,11 @@ def test_llm_streaming_is_visible_bit_by_bit_in_ui(page, base_url, llm_expect):
 
 
 def test_stream_end_bubble_never_vanishes(page, base_url, llm_expect):
-    """Regression Flicker am Stream-Ende: sobald die Assistant-Bubble einmal im Chat steht,
-    darf sie bis zum Ende der Generierung (done -> Poll-Uebernahme) nie wieder aus dem DOM
-    verschwinden. Ein MutationObserver zeichnet jede Entfernung nach dem ersten Erscheinen auf;
-    ein synchrones remove+add innerhalb eines Renderns (Key-Wechsel live-<idx> -> msg-<id>)
-    wird dabei nicht als Verschwinden gezaehlt, weil der Observer den Endzustand sieht."""
+    """Regression flicker at the end of the stream: once the assistant bubble is in the chat,
+    it must never disappear from the DOM until the end of the generation (done -> poll takeover)
+    disappear. A MutationObserver records every removal after the first appearance;
+    a synchronous remove+add within one render (key change live-<idx> -> msg-<id>)
+    is not counted as disappearing because the observer sees the final state."""
     if llm_expect["default"] is None:
         pytest.skip("Flicker-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -1644,8 +1644,8 @@ def test_stream_end_bubble_never_vanishes(page, base_url, llm_expect):
         " && !document.querySelector('[data-testid=\"send-btn\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],
     )
-    # Post-done-Poll abwarten (POLL_MS = 1200 ms): genau in diesem Fenster passierte bisher
-    # das Verschwinden und Wiederauftauchen der fertig gestreamten Bubble
+    # Wait for the post-done poll (POLL_MS = 1200 ms): this is exactly the window in which it used to happen
+    # the disappearing and reappearing of the finished streamed bubble
     page.wait_for_timeout(2500)
     assert page.evaluate("() => window.__bubbleVanished") is False, "Assistant-Bubble wurde nach dem Stream-Ende kurz entfernt (Flicker)"
     assert page.locator(_bubble("assistant", "message")).count() == 1
@@ -1654,8 +1654,8 @@ def test_stream_end_bubble_never_vanishes(page, base_url, llm_expect):
 
 
 def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_expect):
-    """Select-All (Ctrl+A) innerhalb einer Bubble selektiert nur den Bubble-Text, nicht die
-    ganze App; im Composer bleibt das native Select-All des Eingabefeldes erhalten."""
+    """Select-All (Ctrl+A) innerhalb einer Bubble selected only the Bubble-Text, not the
+    whole app; in the composer the native select-all of the input field is retained."""
     if llm_expect["default"] is None:
         pytest.skip("Select-All-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -1666,7 +1666,7 @@ def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_e
     bubble = _bubble("assistant", "message")
     bubble_text = page.locator(f'{bubble} [data-testid="bubble-body"]').inner_text()
 
-    # Klick auf die Bubble (noch keine Auswahl aktiv) + Ctrl+A: Selektion landet komplett im Bubble-Text
+    # Click on the bubble (no selection active yet) + Ctrl+A: selection lands completely in the bubble text
     page.click(bubble)
     page.keyboard.press("Control+a")
     sel = page.evaluate(
@@ -1680,9 +1680,9 @@ def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_e
     assert sel["inBubble"], "Select-All darf nicht ueber die Bubble hinausgreifen"
     assert sel["text"] == bubble_text, "Select-All muss exakt den Bubble-Text selektieren (nicht die ganze App)"
 
-    # Natives Systemmenue "Alles auswaehlen" (Android-Browser/WebView): feuert kein cancelbares
-    # selectall-Event, sondern setzt direkt eine dokumentweite Auswahl -> selectionchange muss
-    # sie auf die zuletzt per Tap beruehrte Bubble begrenzen (hier: dieselbe Bubble vom Klick oben)
+    # Natives System menu "Alles select" (Android-Browser/WebView): fires no cancelbares
+    # selectall-Event, sondern setzt direkt a dokumentweite Selection -> selectionchange muss
+    # it to the last bubble touched via tap (here: the same bubble from the click above)
     page.evaluate(
         """() => {
           const r = document.createRange();
@@ -1712,7 +1712,7 @@ def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_e
     assert sel["inBubble"], "natives Select-All (dokumentweite Auswahl) darf nicht ueber die Bubble hinausgreifen"
     assert sel["text"] == bubble_text, "natives Select-All muss exakt den Bubble-Text selektieren (nicht die ganze App)"
 
-    # Composer fokussiert: Ctrl+A selektiert nur den Composer-Text (natives Feld-Verhalten)
+    # Composer focused: Ctrl+A selected only the Composer-Text (natives Feld-Verhalten)
     page.fill(T["chat_input"], "Composer-Text")
     page.click(T["chat_input"])
     page.keyboard.press("Control+a")
@@ -1724,16 +1724,16 @@ def test_select_all_inside_bubble_scopes_to_bubble_content(page, base_url, llm_e
     )
     assert composer_sel["active"], "Composer muss bei Ctrl+A fokussiert bleiben"
     assert composer_sel["start"] == 0 and composer_sel["end"] == composer_sel["len"], "Composer muss sein eigenes Select-All behalten"
-    # neuere Chromium-Versionen (ab M127, per-element selectionchange) spiegeln die Feld-Auswahl
-    # in window.getSelection() - entscheidend ist, dass nie die ganze App selektiert wird
+    # newer Chromium versions (from M127, per-element selectionchange) mirror the field selection
+    # in window.getSelection() - the key point is that the whole app is never selected
     assert composer_sel["docSel"] in ("", "Composer-Text"), "Composer-Select-All darf nicht die Dokument-Auswahl auf die ganze App ausdehnen"
 
 
 def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url, llm_expect):
-    """Minimalismus-Setting (Allgemein), Desktop: Bubble-Head ist komplett ausgeblendet (auch
-    beim Hover). Klick/Doppelklick oeffnen kein Menue — der Rechtsklick (contextmenu) ueber-
-    schreibt das Systemmenue durch das App-Kontextmenue. Einfacher Klick klappt weiterhin
-    gekuerzte Bubbles auf. Ohne Setting bleibt der Head sichtbar."""
+    """Minimalismus-Setting (Allgemein), Desktop: Bubble head is komplett hidden (also
+    on hover). Click/double-click open no menu — the right-click (contextmenu) over-
+    writes the system menu with the app context menu. A single click still expands
+    gekuerzte Bubbles on. Without Setting remains the Head visible."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-Test braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -1749,8 +1749,8 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     )
     toolbar_btn = f'{_bubble("assistant", "message")} .bubbleHead .iconBtn'
 
-    # Settings serverseitig setzen (Minimalismus + Kontext-Checkbox fuer den Toggle-Test),
-    # dann Seite neu laden (Cookie bleibt -> kein erneuter Login)
+    # Set settings server-side (minimalism + context checkbox for the toggle test),
+    # then reload the page (cookie remains -> no new login)
     res = api_client.put("/api/settings", json={"bubbles_minimal": True, "bubbles_checkable": True})
     assert res.status_code == 200, res.text
     assert res.json()["bubbles_minimal"] is True
@@ -1762,18 +1762,18 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     head = f'{_bubble("assistant", "message")} .bubbleHead'
     assert page.locator(head).evaluate("el => getComputedStyle(el).display") == "none", "Bubble-Head muss im Minimalismus komplett ausgeblendet sein"
 
-    # Desktop: auch beim Hover bleibt der Head ausgeblendet (kein Hover-Reveal mehr)
+    # Desktop: also when Hover remains the Head hidden (no Hover-Reveal mehr)
     page.hover(_bubble("assistant", "message"))
     assert page.locator(head).evaluate("el => getComputedStyle(el).display") == "none", "Hover darf den Bubble-Head im Minimalismus nicht einblenden"
 
-    # Minimalismus: Textauswahl bleibt aktiv (kein user-select:none)
+    # Minimalismus: Text selection remains aktiv (no user-select:none)
     bubble_sel = _bubble("assistant", "message")
     body_sel = f"{bubble_sel} .bubbleBody"
     assert page.locator(body_sel).evaluate("el => getComputedStyle(el).userSelect") in ("text", "auto"), "Textauswahl darf im Minimalismus nicht per CSS deaktiviert sein"
     assert page.locator(bubble_sel).evaluate("el => getComputedStyle(el).touchAction") == "manipulation", "touch-action muss im Minimalismus 'manipulation' sein (kein systemeigenes Doppel-Tap-Zoom)"
 
     menu = page.locator('[data-testid="bubble-context-menu"]')
-    # Desktop: Klick UND Doppelklick oeffnen kein Menue
+    # Desktop: click AND double-click open no menu
     page.click(bubble_sel)
     page.wait_for_timeout(300)
     assert menu.count() == 0, "einfacher Klick darf auf Desktop kein Kontextmenue oeffnen"
@@ -1781,7 +1781,7 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     page.wait_for_timeout(300)
     assert menu.count() == 0, "Doppelklick darf auf Desktop kein Kontextmenue oeffnen"
 
-    # Doppel-Tap selektiert nicht das Wort (Firefox-Systemdefault): zweites pointerdown wird preventDefault
+    # Double-tap selected not the Word (Firefox-Systemdefault): zweites pointerdown is preventDefault
     page.wait_for_timeout(400)  # evtl. stale lastTap ablaufen lassen
     dbl = page.evaluate(
         """(sel) => {
@@ -1803,7 +1803,7 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     assert dbl["collapsed"] is True, "Doppel-Tap darf kein Wort selektieren"
     assert dbl["menu"] is False, "Desktop: Doppel-Tap oeffnet kein Menue (das kommt per Rechtsklick)"
 
-    # Rechtsklick (contextmenu) auf der Bubble ueberschreibt das Systemmenue durch das App-Menue
+    # Rechtsklick (contextmenu) on the Bubble overrides the System menu through the App menu
     prevented = page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -1818,14 +1818,14 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     assert menu.locator("button").count() >= 2, "Kontextmenue muss Kopieren und die Bubble-Aktionen enthalten"
     assert menu.locator("button svg").count() == 0, "Kontextmenue darf keine Icons enthalten (nur Text)"
     assert menu.locator('[data-testid="ctx-copy"]').count() == 1
-    # Kontext-Toggle mit zustandsabhaengigem Label (Bubble ist im Kontext -> ausschliessen)
+    # Context toggle with state-dependent label (bubble is in the context -> exclude)
     toggle = menu.locator('[data-testid="ctx-toggle-context"]')
     assert toggle.count() == 1
     assert "ausschlie" in toggle.inner_text().lower(), f"Toggle-Label muss 'Aus dem Kontext ausschließen' sein, got {toggle.inner_text()!r}"
     toggle.click()
     page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
     assert page.locator(bubble_sel).evaluate("el => el.classList.contains('deselected')"), "Toggle muss die Bubble aus dem Kontext nehmen (deselected)"
-    # wieder oeffnen: Label kippt auf 'In den Kontext einschließen'
+    # reopen: label flips to 'Include in context'
     page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -1837,7 +1837,7 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     assert "einschlie" in menu.locator('[data-testid="ctx-toggle-context"]').inner_text().lower(), "Toggle-Label muss jetzt 'In den Kontext einschließen' sein"
     page.keyboard.press("Escape")
     page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
-    # Klick bei offenem Menue schliesst es wieder
+    # Click with menu open closes it again
     page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -1849,7 +1849,7 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     page.click(bubble_sel)
     page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # System-Auswahlmenue offen (aktive Textauswahl): Klick darf kein App-Menue oeffnen
+    # System selection menu open (active text selection): click must not open an app menu
     page.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
@@ -1862,20 +1862,20 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
         body_sel,
     )
     assert not page.evaluate("() => window.getSelection().isCollapsed"), "Vorbedingung: Textauswahl aktiv (Systemmenue offen)"
-    page.click(bubble_sel)  # Klick bricht die Auswahl ab — darf kein Menue oeffnen
+    page.click(bubble_sel)  # click cancels the selection — must not open a menu
     page.wait_for_timeout(300)
     assert menu.count() == 0, "bei aktiver System-Auswahl darf ein Klick kein App-Menue oeffnen"
 
-    # Expand-Behavior wiederhergestellt: langer Text ist gekuerzt, einfacher Tap klappt die Bubble auf
+    # Expand behavior restored: long text is clamped, single tap expands the bubble
     _chat_once(page, "lang bitte", 2, None, llm_expect["timeout_ms"])
     lang_bubble = page.locator(_bubble("assistant", "message")).nth(1)
     assert lang_bubble.evaluate("el => el.querySelector('.bubbleBody').classList.contains('clamped')"), "Vorbedingung: lange Antwort ist gekuerzt"
-    lang_bubble.click()  # einfacher Tap -> Expand, kein Menue
+    lang_bubble.click()  # einfacher Tap -> Expand, no Menue
     assert lang_bubble.evaluate("el => el.classList.contains('full')"), "einfacher Tap muss die gekuerzte Bubble aufklappen"
     page.wait_for_timeout(200)
     assert menu.count() == 0, "einfacher Tap darf auch bei gekuerzter Bubble kein Menue oeffnen"
 
-    # Ziehen/Scrollen (Pointer bewegt sich) darf kein Menue oeffnen
+    # Ziehen/Scrollen (Pointer bewegt ) darf no Menue open
     box = page.locator(bubble_sel).first.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
@@ -1884,7 +1884,7 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
     page.wait_for_timeout(300)
     assert page.locator('[data-testid="bubble-context-menu"]').count() == 0, "Scroll/Pan-Geste darf kein Kontextmenue oeffnen"
 
-    # Setting wieder aus -> Head/Toolbar dauerhaft sichtbar, kein Kontextmenue
+    # Setting again from -> Head/Toolbar dauerhaft visible, no Context menu
     res = api_client.put("/api/settings", json={"bubbles_minimal": False})
     assert res.status_code == 200, res.text
     page.reload()
@@ -1898,9 +1898,9 @@ def test_minimalism_desktop_hides_head_and_overrides_context_menu(page, base_url
 
 
 def test_minimalism_desktop_dblclick_stops_playback(page, base_url, llm_expect):
-    """Minimalismus auf Desktop mit laufender Wiedergabe (TTS): ein einzelner Klick auf eine
-    Bubble stoppt die Wiedergabe NICHT (er klappt die gekuerzte Bubble wie gewohnt auf);
-    ein Doppelklick stoppt die Wiedergabe (kein Menue, kein weiterer Expand-Wechsel)."""
+    """Minimalism on desktop with playback running (TTS): a single click on a
+    Bubble stoppt the Playback Not (er klappt the gekuerzte Bubble as gewohnt on);
+    a Doppelklick stoppt the Playback (no Menue, no weiterer Expand change)."""
     if llm_expect["default"] is None:
         pytest.skip("Minimalismus-TTS-Desktop-Test braucht den Mock-LLM")
     page.add_init_script(SPEECH_STUB)
@@ -1914,22 +1914,22 @@ def test_minimalism_desktop_dblclick_stops_playback(page, base_url, llm_expect):
     bubble_sel = _bubble("assistant", "message")
     lang_bubble = page.locator(bubble_sel)
     tts_btn = f"{bubble_sel} [data-testid=\"bubble-tts-btn\"]"
-    page.wait_for_selector(tts_btn, state="attached")  # Button existiert auch im ausgeblendeten Head
+    page.wait_for_selector(tts_btn, state="attached")  # button also exists in the hidden head
     assert lang_bubble.evaluate("el => el.querySelector('.bubbleBody').classList.contains('clamped')"), "Vorbedingung: lange Antwort ist gekuerzt"
     assert lang_bubble.evaluate("el => el.dataset.mode") == "normal"
 
     speaking = "async () => (await import('/js/ttsDetectionService.js')).isSpeaking()"
-    # Wiedergabe starten (Speaker-Button liegt im ausgeblendeten Head -> per JS klicken)
+    # Start playback (speaker button is in the hidden head -> click via JS)
     page.evaluate(f"() => document.querySelector('{tts_btn}').click()")
     page.wait_for_function(speaking, timeout=10000)
 
-    # einzelner Klick waehrend der Wiedergabe: stoppt NICHT, klappt die gekuerzte Bubble auf
+    # single click during playback: does NOT stop, expands the clamped bubble
     lang_bubble.click()
     assert page.evaluate(speaking) is True, "einzelner Klick darf die Wiedergabe nicht stoppen"
     assert lang_bubble.evaluate("el => el.classList.contains('full')"), "Klick klappt die gekuerzte Bubble wie gewohnt auf"
     assert page.locator('[data-testid="bubble-context-menu"]').count() == 0, "der Klick darf kein Kontextmenue oeffnen"
 
-    # Doppelklick waehrend der Wiedergabe: stoppt sie
+    # Doppelklick while the Playback: stoppt they
     lang_bubble.dblclick()
     assert page.evaluate(speaking) is False, "Doppelklick muss die Wiedergabe stoppen"
     assert page.evaluate("() => window.__tts.cancelCalls") >= 1, "speechSynthesis.cancel() wurde gerufen"
@@ -1938,8 +1938,8 @@ def test_minimalism_desktop_dblclick_stops_playback(page, base_url, llm_expect):
 
 
 def _open_bubble_menu(page, bubble_sel):
-    """Desktop: Rechtsklick (contextmenu) auf der Bubble oeffnet das App-Kontextmenue
-    (bei mehreren Treffern auf der letzten Bubble)."""
+    """Desktop: Rechtsklick (contextmenu) on the Bubble opens the App-Context menu
+    (with multiple hits on the last bubble)."""
     prevented = page.evaluate(
         """(sel) => {
           const els = document.querySelectorAll(sel);
@@ -1957,9 +1957,9 @@ def _open_bubble_menu(page, bubble_sel):
 
 
 def test_minimalism_desktop_ctx_menu_delete_and_context_toggle(page, base_url, llm_expect):
-    """Minimalismus (Default an), Desktop: Aktionen laufen ueber das Kontextmenue (Rechtsklick),
-    nicht ueber die ausgeblendete Toolbar - hier: Kontext-Toggle und Loeschen.
-    Loeschen ueber das Menue persistiert serverseitig (API) und ueberlebt einen Reload."""
+    """Minimalism (default on), desktop: actions run via the context menu (right-click),
+    not via the hidden toolbar - here: context toggle and delete.
+    Delete via the menu is persisted server-side (API) and survives a reload."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -1973,7 +1973,7 @@ def test_minimalism_desktop_ctx_menu_delete_and_context_toggle(page, base_url, l
     user_sel = _bubble("user")
     assert page.locator(user_sel).count() == 1
 
-    # 1. Kontext-Toggle ueber das Menue: Bubble wird aus dem Kontext genommen (deselected + API)
+    # 1. Kontext-Toggle about the Menue: Bubble is from the Kontext genommen (deselected + API)
     menu = _open_bubble_menu(page, user_sel)
     toggle = menu.locator('[data-testid="ctx-toggle-context"]')
     assert toggle.count() == 1
@@ -1989,7 +1989,7 @@ def test_minimalism_desktop_ctx_menu_delete_and_context_toggle(page, base_url, l
         time.sleep(0.2)
     assert _api_detail(api_client, sid)["messages"][0]["in_context"] is False, "in_context=false muss serverseitig persistiert sein"
 
-    # 2. Loeschen ueber das Menue (Menue-Eintrag des versteckten Muellimer-Buttons)
+    # 2. Delete about the Menue (Menu entry the versteckten Trash icon-Buttons)
     menu = _open_bubble_menu(page, user_sel)
     del_item = menu.locator('[data-testid="ctx-bubble-delete-btn"]')
     assert del_item.count() == 1, "Menue muss den Loeschen-Eintrag der Toolbar enthalten"
@@ -2011,8 +2011,8 @@ def test_minimalism_desktop_ctx_menu_delete_and_context_toggle(page, base_url, l
 
 
 def test_minimalism_desktop_ctx_menu_resend_regenerates(page, base_url, llm_expect):
-    """Minimalismus, Desktop: 'Erneut senden' ueber das Kontextmenue (Menue-Eintrag des
-    versteckten Resend-Buttons der letzten User-Bubble) startet die Neu-Generierung."""
+    """Minimalismus, Desktop: 'Erneut send' about the Context menu (Menu entry the
+    hidden resend button of the last user bubble) starts the regeneration."""
     if llm_expect["default"] is None:
         pytest.skip("braucht den Mock-LLM")
     api_client = _api_client(base_url)
@@ -2026,14 +2026,14 @@ def test_minimalism_desktop_ctx_menu_resend_regenerates(page, base_url, llm_expe
     _chat_once(page, "Zweite Frage", 2, llm_expect["default"], llm_expect["timeout_ms"])
     assert page.locator(_bubble("user")).count() == 2
 
-    # Kontextmenue auf der letzten User-Bubble -> Erneut-senden-Eintrag
+    # Context menu on the last user bubble -> resend entry
     menu = _open_bubble_menu(page, _bubble("user"))
     resend_item = menu.locator('[data-testid="ctx-bubble-resend-btn"]')
     assert resend_item.count() == 1, "Menue muss den Resend-Eintrag der letzten User-Bubble enthalten"
     resend_item.click()
     page.wait_for_selector('[data-testid="bubble-context-menu"]', state="detached")
 
-    # Generierung startet und endet: weiterhin 2 User-Bubbles, 2 Assistant-Antworten
+    # Generation startet and endet: weiterhin 2 User-Bubbles, 2 Assistant-Responses
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\\\"send-btn\\\"]').classList.contains('abort')",
         timeout=llm_expect["timeout_ms"],

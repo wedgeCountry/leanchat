@@ -4,8 +4,8 @@ import { $ } from "./util.js";
 import { SESSION_SETTING_KEYS } from "./settingsKeys.js";
 import { loadModels } from "./models.js";
 
-// Effektiver System-Prompt der aktiven Session: nicht-leerer Session-Prompt gewinnt,
-// sonst der globale Settings-Prompt (Backend-Pendant: resolve_system_prompt in app/services/settings.py)
+// Effective system prompt of the active session: a non-empty session prompt wins,
+// otherwise the global settings prompt (backend counterpart: resolve_system_prompt in app/services/settings.py)
 export function resolveSystemPrompt(settings, sessionSettings) {
   const sessionPrompt = (sessionSettings?.system_prompt || "").trim();
   return sessionPrompt || settings.system_prompt || "";
@@ -43,7 +43,7 @@ function closeSessionSettings() {
 export async function openSessionSettings() {
   const s = activeSession();
   if (!s) return;
-  // Beim Oeffnen immer frisch vom Server laden: Abbrechen heisst dann ohne weiteren Code "keine Aenderungen"
+  // Always load fresh from the server when opening: cancel then means "no changes" without further code
   await loadModels();
   state.sessionSettings = pickSessionSettings(await api.get(`/sessions/${s.id}/settings`));
   $("sessSystemPrompt").value = state.sessionSettings.system_prompt || "";

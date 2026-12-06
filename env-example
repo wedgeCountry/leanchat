@@ -1,70 +1,70 @@
-# LeanChat Konfiguration.
-# Beim ersten Programmstart wird diese Datei automatisch als `.env` kopiert
-# (die `.env` selbst ist nicht in Git eingecheckt). Werte in der echten
-# Systemumgebung haben Vorrang vor den Werten aus der `.env`.
+# LeanChat configuration.
+# On first start this file is automatically copied to `.env`
+# (the `.env` itself is not checked into git). Values from the real
+# system environment take precedence over the values from the `.env`.
 
-# --- Daten-Root: alle Laufzeitdaten liegen darunter ---
+# --- Data root: all runtime data lives below this ---
 LEANCHAT_DATA_DIR=data
 
-# --- Pfade der Datenbanken (Default: unterhalb von LEANCHAT_DATA_DIR) ---
-# Verschluesselte Single-User SQLite-Datei (mit dem Schluessel aus dem Server-Secret verschluesselt)
+# --- Database paths (default: below LEANCHAT_DATA_DIR) ---
+# Encrypted single-user SQLite file (encrypted with the key from the server secret)
 # LEANCHAT_USERS_DIR=data/users
-# Eigener Pfad fuer die App-Config-JSON (Default: <LEANCHAT_DATA_DIR>/app_config.json)
+# Own path for the app-config JSON (default: <LEANCHAT_DATA_DIR>/app_config.json)
 # LEANCHAT_CONFIG_PATH=
 
-# --- Server-Secret: Quelle des Verschluesselungsschluessels der Datenbank ---
-# Leer lassen: beim Start wird automatisch ein Secret in <LEANCHAT_DATA_DIR>/.secret erzeugt
+# --- Server secret: source of the database encryption key ---
+# Leave empty: on start a secret is automatically created in <LEANCHAT_DATA_DIR>/.secret
 LEANCHAT_SECRET=
 
-# --- Anzeigename der App (Browser-Titel + Header) ---
+# --- Display name of the app (browser title + header) ---
 # LEANCHAT_APP_NAME=LeanChat
 
-# --- LLM-Endpunkt (OpenAI-kompatibel) ---
-# Server-Default fuer Host/Port; daraus wird die Base-URL http://<host>:<port>/v1
-# berechnet (Single Source of Truth; pro User in den Einstellungen ueberschreibbar)
+# --- LLM endpoint (OpenAI-compatible) ---
+# Server defaults for host/port; the base URL http://<host>:<port>/v1 is
+# computed from them (single source of truth; overridable per user in the settings)
 LEANCHAT_LLM_HOST=127.0.0.1
 LEANCHAT_LLM_PORT=1234
 LEANCHAT_MODEL=openai/google/gemma-4-e4b
-# Globaler API-Key (Fallback; pro User in den Einstellungen ueberschreibbar)
+# Global API key (fallback; overridable per user in the settings)
 LEANCHAT_API_KEY=lmstudio
-# SSRF-Schutz: private/Loopback-LLM-Ziele (z.B. 127.0.0.1) sind blockiert, sobald der
-# Server NICHT auf Loopback laeuft. Auf 0.0.0.0-Bindung mit lokalem LLM daher =1 setzen;
-# bei oeffentlich erreichbaren Instanzen =0 lassen (bei Loopback-Bind automatisch erlaubt).
+# SSRF protection: private/loopback LLM targets (e.g. 127.0.0.1) are blocked as soon as the
+# server does NOT run on loopback. With a 0.0.0.0 bind and a local LLM set =1;
+# leave =0 on publicly reachable instances (automatically allowed with a loopback bind).
 LEANCHAT_ALLOW_PRIVATE_LLM=1
 
-# --- Limits (DoS-Schutz) ---
-# Max. Dateigroesse pro Upload in Bytes (wird gestreamt gelesen; 413 bei Ueberschreitung)
+# --- Limits (DoS protection) ---
+# Max. file size per upload in bytes (read streamed; 413 on overflow)
 # LEANCHAT_MAX_UPLOAD_BYTES=20971520
-# Max. Speicherplatz pro User fuer Anhaenge (Summe der Attachment-Groessen, 413 bei Ueberschreitung)
+# Max. storage per user for attachments (sum of attachment sizes, 413 on overflow)
 # LEANCHAT_MAX_USER_STORAGE_BYTES=536870912
-# Max. Request-Body-Groesse fuer /api/* in Bytes (Content-Length-Check per Middleware, 413)
+# Max. request body size for /api/* in bytes (Content-Length check via middleware, 413)
 # LEANCHAT_MAX_REQUEST_BYTES=26214400
-# Max. Anzahl der gemerkten besuchten Seiten (Page-Visit-Stack; Default 20).
+# Max. number of remembered visited pages (page-visit stack; default 20).
 # LEANCHAT_VISIT_STACK_SIZE=20
 
-# --- MessageService: TTL (Sekunden) fuer den In-Memory-Session-State ---
-# Heisse Sessions (volles Message-Memory) werden nach dieser Zeit ohne Aktivitaet
-# evictiert und beim naechsten Zugriff aus der DB neu geladen (Default 300).
+# --- MessageService: TTL (seconds) for the in-memory session state ---
+# Hot sessions (full message memory) are evicted after this time without activity
+# and reloaded from the DB on next access (default 300).
 # LEANCHAT_HOT_SESSION_TTL_S=300
 
-# --- SSE-Heartbeat (Sekunden) ---
-# Intervall der ping-Events auf GET /api/chat/stream/{sid} waehrend einer laufenden
-# Generierung: haelt die SSE-Verbindung bei Proxies/NATs lebendig, wenn das LLM laenger
-# keine Chunks liefert (sonst Idle-Timeout-Kappung mitten im Stream). 0 deaktiviert.
+# --- SSE heartbeat (seconds) ---
+# Interval of ping events on GET /api/chat/stream/{sid} during a running
+# generation: keeps the SSE connection alive through proxies/NATs when the LLM
+# delivers no chunks for a while (otherwise an idle timeout cuts it mid-stream). 0 disables.
 # LEANCHAT_SSE_HEARTBEAT_S=15
 
-# --- LLM-Upstream Read-Timeout (Sekunden) ---
-# Wenn der LLM-Server mitten im Stream haengt (Verbindung offen, keine Bytes mehr),
-# beendet dieser Timeout den haengenden Read: die Generierung endet mit einer
-# Fehler-System-Message und generating=0, statt dass Bubbles ewig mitten in der
-# Generierung stehen bleiben. 0 deaktiviert den Timeout (bisheriges Verhalten).
+# --- LLM upstream read timeout (seconds) ---
+# If the LLM server stalls mid-stream (connection open, no more bytes),
+# this timeout ends the hung read: the generation finishes with an error
+# system message and generating=0, instead of bubbles freezing mid-generation
+# forever. 0 disables the timeout (previous behavior).
 # LEANCHAT_LLM_READ_TIMEOUT_S=300
 
-# --- Voice Companion (STT/TTS-Server aus vendors/voice_companion-*.whl) ---
-# Laeuft der Voice-Companion auf einem anderen Port, hier anpassen.
+# --- Voice companion (STT/TTS server from vendors/voice_companion-*.whl) ---
+# If the voice companion runs on a different port, adjust here.
 # LEANCHAT_VOICE_BASE=http://127.0.0.1:8001
 
-# --- Server-Adresse fuer `python -m app` ---
+# --- Server address for `python -m app` ---
 LEANCHAT_HOST=127.0.0.1
 LEANCHAT_PORT=8000
 
@@ -72,7 +72,7 @@ LEANCHAT_PORT=8000
 LEANCHAT_SSL_CERTFILE=None
 LEANCHAT_SSL_KEYFILE=None
 
-# --- E2E-Tests gegen ein echtes LLM (Opt-in, siehe docs/e2e_real_llm.md; nie automatisch aktiv) ---
+# --- E2E tests against a real LLM (opt-in, see docs/e2e_real_llm.md; never active automatically) ---
 # LEANCHAT_E2E_REAL_LLM=0
 # LEANCHAT_E2E_LLM_BASE=http://127.0.0.1:1234/v1
 # LEANCHAT_E2E_API_KEY=

@@ -56,7 +56,7 @@ test("syncDraftInput: Session-Wechsel laedt den Entwurf der neuen Session in den
   const input = stubInput();
   store.clear();
 
-  // Session A aktiv, Entwurf wird per input-Event gespeichert (wie in main.js)
+  // Session A active, draft is saved via input event (as in main.js)
   setActiveId("a");
   syncDraftInput();
   assert.equal(input.value, "", "neue Session ohne Entwurf: Composer leer");
@@ -66,7 +66,7 @@ test("syncDraftInput: Session-Wechsel laedt den Entwurf der neuen Session in den
   saveDraft(state.activeId, input.value); // main.js: input-Event -> saveDraft
   input.dispatched.length = 0;
 
-  // Wechsel zu Session B (ohne eigenen Entwurf)
+  // Switch to session B (without own draft)
   setActiveId("b");
   syncDraftInput();
   assert.equal(input.value, "", "Draft wird nicht in die andere Session uebernommen");
@@ -76,12 +76,12 @@ test("syncDraftInput: Session-Wechsel laedt den Entwurf der neuen Session in den
   saveDraft(state.activeId, input.value);
   input.dispatched.length = 0;
 
-  // Zurueck zu Session A: Entwurf ist wieder da
+  // Back to session A: draft is there again
   setActiveId("a");
   syncDraftInput();
   assert.equal(input.value, "Entwurf A");
 
-  // Erneutes Rendern ohne Session-Wechsel darf den Composer nicht ueberschreiben
+  // Re-rendering without a session switch must not overwrite the composer
   input.value = "Entwurf A editiert";
   syncDraftInput();
   assert.equal(input.value, "Entwurf A editiert");
@@ -96,8 +96,8 @@ test("syncDraftInput: nach Reload (frischer Modulzustand) wird der Entwurf der a
   store.clear();
   store.set("leanchat.drafts", JSON.stringify({ s9: "persistierter Entwurf" }));
   const input = stubInput();
-  // Frischer Modulzustand wie nach Reload: eigener Import per Query-Parameter
-  // (teilt sich aber state.js, daher die originale setActiveId)
+  // Fresh module state like after reload: own import via query parameter
+  // (but shares state.js, hence the original setActiveId)
   const fresh = await import("../../app/static/js/drafts.js?reload=1");
   setActiveId("s9");
   fresh.syncDraftInput();

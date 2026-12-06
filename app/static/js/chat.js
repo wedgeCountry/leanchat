@@ -25,27 +25,27 @@ export function setStreamingUI(on) {
 export function abortStream() {
   const s = activeSession();
   if (s) api.post("/chat/abort", { session_id: s.id }).catch(() => {});
-  // Stream nicht sofort schliessen: das done-Event liefert das finale state (offener
-  // Block verworfen) und der Poll den persistierten Stand — sonst fallen bereits
-  // persistierte Bloecke kurz aus der Ansicht, bis der naechste Poll nachliefert.
+  // Do not close the stream immediately: the done event delivers the final state (open
+  // block discarded) and the poll the persisted state — otherwise already
+  // persisted blocks briefly drop out of the view until the next poll delivers them.
   pollOnce();
 }
 
-// Live-Daten kommen ausschliesslich ueber die Service-Layer: SSE aus dem In-Memory-State
-// des MessageService (GET /api/chat/stream/{sid}, versionierte state-Events mit seq).
-// Der Poll (GET /api/sessions/{id}) bleibt Quelle der Wahrheit fuer den persistierten
-// Stand und ueberschreibt den SSE-Stand, sobald die Generierung endet und ein Poll den
-// persistierten Stand frisch gelesen hat (generating=0 + erfolgreicher Detail-Fetch).
+// Live data comes exclusively via the service layer: SSE from the in-memory state
+// of the MessageService (GET /api/chat/stream/{sid}, versioned state events with seq).
+// The poll (GET /api/sessions/{id}) remains the source of truth for the persisted
+// state and overwrites the SSE state as soon as the generation ends and a poll has
+// freshly read the persisted state (generating=0 + successful detail fetch).
 let sseState = null; // { seq, messages, sid } — letzter Stand aus der Service-Layer
 let liveStream = null;
 let lastSseAt = 0; // letzter Empfang eines SSE-Events (state/chunk/ping) für den Watchdog
-// Watchdog-Schwelle: > 3x server-seitiges Heartbeat (Default 15s). Eine silent
-// abgestorbene Verbindung (Proxy/NAT-Timeout ohne error-Event) wird geschlossen und
-// beim selben Poll-Tick neu geoeffnet (voller state beim Connect per seq-Merge).
+// Watchdog threshold: > 3x server-side heartbeat (default 15s). A silently
+// dead connection (proxy/NAT timeout without error event) is closed and
+// reopened on the same poll tick (full state on connect via seq merge).
 const SSE_WATCHDOG_MS = 45_000;
 
-// Reines Merge (testbar): state-Event (Voll-Snapshot) uebernehmen, chunk-Event (nur neue
-// Fragmente) auf die Live-Bubble applizieren; jeweils nur wenn seq neuer.
+// Pure merge (testable): adopt state event (full snapshot), apply chunk event (only new
+// fragments) to the live bubble; only if seq is newer.
 export function applySseState(ev, cur) {
   if (!ev || typeof ev.seq !== "number") return cur;
   if (cur && ev.seq <= cur.seq) return cur;
@@ -61,8 +61,8 @@ export function applySseState(ev, cur) {
     return { seq: ev.seq, messages: base };
   }
   if (ev.type === "finalized") {
-    // Abgeschlossene Bloecke kommen in Stream-Reihenfolge -> auf die Live-Bubbles
-    // (id=null) in derselben Reihenfolge abbilden und mit id/ts versehen
+    // Completed blocks arrive in stream order -> map them onto the live bubbles
+    // (id=null) in the same order and tag them with id/ts
     const base = cur ? [...cur.messages] : normalizeMessages(state.messages || []);
     const liveIdxs = [];
     base.forEach((m, i) => { if (m.id == null) liveIdxs.push(i); });
@@ -76,8 +76,8 @@ export function applySseState(ev, cur) {
   return cur;
 }
 
-// Ein Stream-Fragment anwenden: append auf die offene Live-Bubble, neue Bubble bei
-// new_block/Typwechsel. Tool-Bloecke kommen als Volltext (append=false, serverseitig gerendert).
+// Apply a stream fragment: append to the open live bubble, new bubble on
+// new_block/type change. Tool blocks arrive as full text (append=false, rendered server-side).
 export function applyChunk(messages, c) {
   const live = messages.length ? messages[messages.length - 1] : null;
   if (!c.new_block && live && live.id == null && live.type === c.kind) {
@@ -89,10 +89,10 @@ export function applyChunk(messages, c) {
   );
 }
 
-// Die Ansicht folgt dem SSE-Stand, solange einer zur aktiven Session vorliegt — auch kurz
-// nach Stream-Ende, wo der zuletzt gepollte Stand noch der aeltere ist; sonst wuerde die
-// fertig gestreamte Bubble verschwinden, bis der naechste Poll nachliefert (Flicker +
-// Scroll-Sprung). Ein SSE-Stand einer anderen Session wird ignoriert.
+// The view follows the SSE state as long as one exists for the active session — even briefly
+// after stream end, when the last polled state is still the older one; otherwise the
+// finished streamed bubble would disappear until the next poll delivers it (flicker +
+// scroll jump). An SSE state of another session is ignored.
 export function pickViewMessages(sse, messages, activeId) {
   return sse && sse.sid === activeId ? sse.messages : messages;
 }
@@ -101,10 +101,10 @@ function viewMessages() {
   return pickViewMessages(sseState, state.messages, activeSession()?.id ?? null);
 }
 
-// Wendet eine Listen-Mutation zusaetzlich auf den Live-SSE-Stand an (nur wenn er zur
-// aktiven Session gehoert). Ohne das Spiegeln wuerde die naechste Ansicht den alten Stand
-// zeigen und eine lokal geloeschte/geaenderte Bubble kurz wieder auftauchen, bis das
-// naechste SSE-Event (seq+1) vom Server ankommt.
+// Additionally applies a list mutation to the live SSE state (only if it belongs to the
+// active session). Without the mirroring, the next view would show the old state
+// and a locally deleted/changed bubble would briefly reappear until the
+// next SSE event (seq+1) arrives from the server.
 export function applyToLiveState(sse, activeId, mutate) {
   if (!sse || sse.sid !== activeId) return sse;
   return { ...sse, messages: mutate(sse.messages) };
@@ -149,8 +149,8 @@ function openLiveStream(s) {
         renderChat(viewMessages());
       }
     } else if (ev.type === "done" || ev.type === "idle" || ev.type === "error") {
-      // Nur den Socket schliessen, sseState bleibt Ansicht: der naechste Poll
-      // (generating=0 + frischer Fetch) ersetzt ihn durch den persistierten Stand.
+      // Only close the socket, sseState stays as the view: the next poll
+      // (generating=0 + fresh fetch) replaces it with the persisted state.
       closeStreamSocket();
       pollOnce();
     }
@@ -158,10 +158,10 @@ function openLiveStream(s) {
   liveStream.onerror = () => closeLiveStream();
 }
 
-// Primär chronologisch nach ts (ms; jeder Stream-Block traegt als ts seinen Abschluss-
-// Zeitstempel beim Typwechsel im LLM-Stream). Bei gleichem ts zaehlt die Turn-Reihenfolge
-// (jede User-Message eroeffnet einen neuen Turn); innerhalb eines Turns landet
-// die finale Assistant-Message hinter ihren Sondertypen, Toolcall vor Toolresult.
+// Primarily chronological by ts (ms; each stream block carries its completion
+// timestamp as ts on type change in the LLM stream). On equal ts the turn order counts
+// (each user message opens a new turn); within a turn the final assistant message lands
+// after its special types, toolcall before toolresult.
 const _TYPE_TIE_RANK = { reasoning: 0, toolcall: 1, toolresult: 2 };
 
 export function sortMessagesForRender(messages) {
@@ -206,10 +206,10 @@ export function hasMessagesAfter(messages, id) {
 
 let lastMessages = [];
 
-// Lokales Uebernehmen einer erfolgreichen Mutation (keyed by id; ids sind AUTOINCREMENT-
-// monoton pro Session). Der naechste Poll/Fetch bzw. das naechste SSE-Event ueberschreibt
-// mit dem serverseitigen Stand. Die Mutation wird auch auf den Live-SSE-Stand gespiegelt,
-// damit die Ansicht waehrend der Generierung nicht kurz den alten Stand zeigt.
+// Local adoption of a successful mutation (keyed by id; ids are AUTOINCREMENT-
+// monotonic per session). The next poll/fetch or the next SSE event overwrites
+// with the server-side state. The mutation is also mirrored onto the live SSE state,
+// so that the view does not briefly show the old state during the generation.
 export function applyLocalMessage(m) {
   const n = normalizeMessage(m);
   const upsert = (list) => {
@@ -224,16 +224,16 @@ export function applyLocalMessage(m) {
   return n;
 }
 
-// Optimistische Live-Message (id=null) mit der serverseitigen Antwort in-place
-// aktualisieren: dasselbe Objekt liegt in state.messages und sseState, daher genuegt
-// das Mutieren - die Bubble bleibt dank Referenz-Abgleich in renderChat erhalten.
+// Update the optimistic live message (id=null) in-place with the server-side response
+// : the same object lives in state.messages and sseState, so mutating is enough -
+// the bubble stays in renderChat thanks to the reference comparison.
 export function assignLocalMessageId(m, serverMsg) {
   Object.assign(m, normalizeMessage(serverMsg));
   return m;
 }
 
 // Optimistische Live-Message (id=null) per Referenz entfernen - removeLocalMessage(null)
-// wuerde alle Live-Messages treffen
+// would hit all live messages
 function dropLocalMessage(m) {
   const drop = (list) => list.filter((x) => x !== m);
   state.messages = drop(state.messages);
@@ -246,15 +246,15 @@ export function removeLocalMessage(mid) {
 }
 
 export function removeLocalMessagesAfter(mid) {
-  // id > mid ist genau die serverseitig geloeschte Menge (q_delete_messages_after);
+  // id > mid is exactly the set deleted server-side (q_delete_messages_after);
   // Live-Messages (id=null) bleiben erhalten (null <= mid)
   const keep = (msgs) => msgs.filter((x) => x.id <= mid);
   state.messages = keep(state.messages);
   sseState = applyToLiveState(sseState, liveId(), keep);
 }
 
-// Keyed reconciliation: Bubbles werden pro Nachricht wiederverwendet und nur
-// bei Aenderung aktualisiert, statt das gesamte Chat-DOM bei jedem Poll neu zu bauen.
+// Keyed reconciliation: bubbles are reused per message and only updated
+// on change, instead of rebuilding the whole chat DOM on every poll.
 const bubbleNodes = new Map();
 let bubbleNodesSid = null;
 
@@ -263,10 +263,10 @@ function bubbleKey(m, idx) {
   return m.role === "system" ? "sys-prompt" : `live-${idx}`;
 }
 
-// Stream-Ende/Typwechsel: der offene Block (id=null, Key live-<idx>) wird persistiert
-// (Key msg-<id>) und seine Bubble dafuer neu gebaut. Ohne Uebernahme faellt der vom
-// Nutzer gewaehlte Expand-Modus auf defaultBubbleMode zurueck. Es gibt hoechstens einen
-// Live-Block, daher genuegt der Abgleich von Rolle+Typ (testbar, nodes als Parameter).
+// Stream end/type change: the open block (id=null, key live-<idx>) is persisted
+// (key msg-<id>) and its bubble is rebuilt for that. Without the adoption, the
+// expand mode chosen by the user falls back to defaultBubbleMode. There is at most one
+// live block, so comparing role+type suffices (testable, nodes as parameters).
 export function inheritedBubbleMode(nodes, m) {
   if (!m) return undefined;
   for (const [key, el] of nodes) {
@@ -296,7 +296,7 @@ function updateBubble(b, m, showResend, showEdit) {
   syncBubbleTts(b);
 }
 
-// Alle gerenderten Bubbles auf die aktuelle Speech-Verfuegbarkeit nachziehen
+// Re-apply the current speech availability to all rendered bubbles
 export function syncAllBubbleTts() {
   for (const b of bubbleNodes.values()) syncBubbleTts(b);
 }
@@ -309,9 +309,9 @@ export function scrollChatToBottom() {
 export function renderChat(messages) {
   const chat = $("chat");
   const s = activeSession();
-  // Keys sind pro Session vergeben (msg-<id> startet pro Session bei 1): Bubbles der
-  // alten Session duerfen nach einem Wechsel nicht wiederverwendet werden - auch nicht
-  // deren Expand-Modus. Aus dem Map-Clear allein verschwinden die DOM-Knoten nicht.
+  // Keys are assigned per session (msg-<id> starts at 1 per session): bubbles of the
+  // old session must not be reused after a switch - not even their expand mode.
+  // Out of the map clear alone the DOM nodes do not disappear.
   if (bubbleNodesSid !== (s?.id ?? null)) {
     for (const el of bubbleNodes.values()) el.remove();
     bubbleNodes.clear();
@@ -320,7 +320,7 @@ export function renderChat(messages) {
   if (!s || !messages?.length) {
     lastMessages = [];
     cancelEdit();
-    // Nur Bubbles entfernen; der Session-Settings-Button bleibt als erstes Kind von #chat stehen
+    // Only remove bubbles; the session settings button stays as first child of #chat
     for (const el of [...chat.children]) if (el.id !== "sessionSettingsBtn") el.remove();
     bubbleNodes.clear();
     const empty = document.createElement("div");
@@ -331,10 +331,10 @@ export function renderChat(messages) {
     return;
   }
   chat.querySelector('[data-testid="chat-empty"]')?.remove();
-  // nur ans Ende scrollen, wenn der Nutzer bereits unten ist (Refresh/Poll
-  // darf nicht hochgescrolltes Lesen unterbrechen); sonst die sichtbare
-  // Position ueber einen Anker exakt halten, auch wenn Bubbles oberhalb des
-  // Views durch den Stream wachsen oder neu hinzukommen
+  // only scroll to the end if the user is already at the bottom (refresh/poll
+  // must not interrupt reading scrolled up); otherwise keep the visible
+  // position exactly via an anchor, even if bubbles above the
+  // view grow or are added via the stream
   const pinToBottom = isNearBottom(chat);
   const anchor = pinToBottom ? null : captureScrollAnchor(chat);
   const sortedMessages = sortMessagesForRender(messages);
@@ -348,7 +348,7 @@ export function renderChat(messages) {
     items.push({ m: { role: "system", type: "message", text: sysPrompt, in_context: true }, showResend: false, showEdit: false });
   }
   for (const m of sortedMessages.filter((m) => isBubbleVisible(m, state.settings))) {
-    // Session-System-Message identisch zum Settings-Prompt nicht doppelt rendern
+    // do not render the session system message twice when identical to the settings prompt
     if (sysShown && isDuplicateSystemPrompt(m, sysPrompt)) continue;
     items.push({ m, showResend: m === lastUser, showEdit: m === lastUser });
   }
@@ -358,9 +358,9 @@ export function renderChat(messages) {
     seen.add(key);
     let b = bubbleNodes.get(key);
     if (!b && item.m.id != null) {
-      // Die Message hatte als Live-Bubble (id=null) den Key live-<idx>; nach dem
-      // Persistieren ist der Key msg-<id>. Per Referenz-Abgleich (Dasselbe Objekt)
-      // wird die bestehende Bubble uebernommen statt neu gebaut (kein Flicker).
+      // The message had key live-<idx> as a live bubble (id=null); after
+      // persisting the key is msg-<id>. Via reference comparison (same object)
+      // the existing bubble is adopted instead of rebuilt (no flicker).
       for (const [liveKey, el] of bubbleNodes) {
         if (liveKey.startsWith("live-") && el._msg === item.m) {
           bubbleNodes.delete(liveKey);
@@ -392,21 +392,21 @@ export function renderChat(messages) {
   else restoreScrollAnchor(chat, anchor);
 }
 
-// Rendert die aktuelle Ansicht (SSE-Live-Stand der aktiven Session, sonst Poll-Stand) —
-// refreshChat in main.js nutzt das, damit ein changed() waehrend der Generierung nicht
-// den offenen Live-Block aus der Ansicht wirft.
+// Renders the current view (SSE live state of the active session, otherwise poll state) —
+// refreshChat in main.js uses this so that a changed() during the generation does not
+// throw the open live block out of the view.
 export function renderChatView() {
   renderChat(viewMessages());
 }
 
-// Minimalismus: Kontextmenue je nach Geraet — Desktop (feiner Pointer): RECHTSKLICK
-// (contextmenu) ueberschreibt das Systemmenue und oeffnet das App-Menue; Klick/Doppelklick
-// oeffnen dort nichts. Touch (kein Hover): DOPPEL-Tap oeffnet das App-Menue, Langdruck bleibt
-// nativ (Systemmenue + Textauswahl — Webseiten koennen dem Systemmenue keine Eintraege anhaengen).
-// Einfacher Tap auf Touch schaltet zusaetzlich den Expand-Modus der Bubble zyklisch weiter
-// (normal -> full -> collapsed -> normal), wie der Chevron im Normalmodus (siehe onBubbleTap).
-// Laeuft eine Wiedergabe (TTS), stoppt im Minimalismus ein Doppel-Tap/Doppelklick auf eine
-// Bubble bzw. die Esc-Taste die Wiedergabe (siehe onBubbleTap / initBubbleMenu).
+// Minimalism: context menu depending on device — desktop (fine pointer): RIGHT-CLICK
+// (contextmenu) overwrites the system menu and opens the app menu; click/double-click
+// open nothing there. Touch (no hover): DOUBLE-tap opens the app menu, long press stays
+// native (system menu + text selection — web pages cannot append entries to the system menu).
+// A single tap on touch additionally cycles the bubble's expand mode
+// (normal -> full -> collapsed -> normal), like the chevron in normal mode (see onBubbleTap).
+// If a playback (TTS) is running, in minimalism a double-tap/double-click on a
+// bubble or the Esc key stops the playback (see onBubbleTap / initBubbleMenu).
 let ctxMenu = null;
 let ctxMenuDocHandler = null;
 
@@ -426,7 +426,7 @@ function openBubbleCtxMenu(b, x, y) {
   const menu = document.createElement("div");
   menu.className = "ctxMenu";
   menu.dataset.testid = "bubble-context-menu";
-  // Menue nur mit Text (keine Icons)
+  // Menu with text only (no icons)
   const addItem = (testid, label, fn) => {
     const item = document.createElement("button");
     item.dataset.testid = testid;
@@ -437,13 +437,13 @@ function openBubbleCtxMenu(b, x, y) {
     };
     menu.appendChild(item);
   };
-  // immer oben: Textaktionen der Bubble
+  // always on top: text actions of the bubble
   addItem("ctx-copy", "Kopieren", () => copyBubbleText(b));
-  // danach die Aktionen der (versteckten) Toolbar — Kopieren ist als ctx-copy schon oben
+  // then the actions of the (hidden) toolbar — copy is already on top as ctx-copy
   for (const ctl of b.querySelectorAll(".bubbleHead .iconBtn, .bubbleHead .chk")) {
     if (ctl.classList.contains("copyBtn")) continue;
     if (ctl.classList.contains("chk")) {
-      // Kontext-Checkbox als Toggle mit zustandsabhaengigem Label
+      // context checkbox as a toggle with a state-dependent label
       const inCtx = b._msg?.inContext !== false;
       addItem("ctx-toggle-context", inCtx ? "Aus dem Kontext ausschließen" : "In den Kontext einschließen", () => ctl.click());
       continue;
@@ -459,22 +459,22 @@ function openBubbleCtxMenu(b, x, y) {
   menu.style.top = `${Math.max(8, Math.min(y || 8, window.innerHeight - r.height - 8))}px`;
   ctxMenu = menu;
   ctxMenuDocHandler = (ev) => {
-    // Tap ausserhalb des Menues und ausserhalb von Bubbles schliesst es sofort;
-    // Taps auf Bubbles werden im click-Handler (onBubbleTap) als Toggle behandelt
+    // tap outside the menu and outside bubbles closes it immediately;
+    // taps on bubbles are treated as toggles in the click handler (onBubbleTap)
     if (ctxMenu && !ctxMenu.contains(ev.target) && !ev.target.closest?.(".bubble")) closeBubbleCtxMenu();
   };
   document.addEventListener("pointerdown", ctxMenuDocHandler);
   document.addEventListener("keydown", (ev) => ev.key === "Escape" && closeBubbleCtxMenu(), { once: true });
 }
 
-// Nur ein kurzer Tap ohne Bewegung zaehlt — Scrollen/Pan mit dem Finger nicht. Das Menue
-// oeffnet erst beim DOPPEL-Tap; der einfache Tap schaltet dafuer den Expand-Modus der Bubble
-// zyklisch weiter (wie der Chevron, siehe bubbles.js). Laeuft eine Wiedergabe, stoppt der
-// DOPPEL-Tap stattdessen die Wiedergabe (dann kein Menue, kein Expand-Wechsel).
-// War beim pointerdown eine
-// Textauswahl aktiv (System-Auswahlmenue offen), oeffnet der Tap kein Menue: er bricht die
-// Auswahl ab (hadSelection wird am pointerdown gemessen, weil der Browser die Auswahl schon
-// beim pointerdown kollabieren kann).
+// Only a short tap without movement counts — not scrolling/panning with the finger. The menu
+// only opens on DOUBLE-tap; the single tap cycles the bubble's expand mode instead
+// (like the chevron, see bubbles.js). If a playback is running, the
+// DOUBLE-tap stops the playback instead (then no menu, no expand change).
+// If a text selection was active at pointerdown
+// (system selection menu open), the tap opens no menu: it cancels the
+// selection (hadSelection is measured at pointerdown because the browser may already
+// collapse the selection at pointerdown).
 let tapStart = null; // { x, y, t, hadSelection } des pointerdown auf einer Bubble
 let lastTap = null; // { t, x, y, bubble } des letzten kurzen Taps (Doppel-Tap-Erkennung)
 let pendingModeTap = null; // { timer, bubble } — Einfach-Tap-Expand, wartet das Doppel-Tap-Fenster ab
@@ -496,9 +496,9 @@ export function onBubbleTap(e) {
   const b = e.target.closest?.(".bubble");
   if (!b) return;
   if (isFinePointer()) {
-    // Desktop: Klick/Doppelklick oeffnen nie das Menue (das kommt vom Rechtsklick/contextmenu);
-    // ein Klick bei offenem Menue schliesst es wieder. lastTap wird trotzdem gefuehrt, damit das
-    // zweite pointerdown des Doppelklicks die Wortauswahl (Firefox) unterdruecken kann.
+    // Desktop: click/double-click never open the menu (that comes from right-click/contextmenu);
+    // a click with the menu open closes it again. lastTap is still tracked so that the
+    // second pointerdown of the double-click can suppress the word selection (Firefox).
     if (ctxMenu) {
       closeBubbleCtxMenu();
       lastTap = null;
@@ -540,8 +540,8 @@ export function onBubbleTap(e) {
     return;
   }
   // Einfacher Tap: Expand-Modus zyklisch weiterschalten (normal -> full -> collapsed -> normal).
-  // Verzoegert um das Doppel-Tap-Fenster, damit ein Doppel-Tap nicht zusaetzlich den Modus aendert;
-  // Scroll-Gesten kommen hier nie an (Bewegung/Zeit siehe oben) und bleiben unberuehrt.
+  // Delayed by the double-tap window so that a double-tap does not additionally change the mode;
+  // scroll gestures never arrive here (movement/time see above) and stay untouched.
   cancelPendingModeTap();
   pendingModeTap = {
     bubble: b,
@@ -552,7 +552,7 @@ export function onBubbleTap(e) {
   };
 }
 
-// Desktop: Rechtsklick auf eine Bubble ueberschreibt das System-Kontextmenue durch das App-Menue
+// Desktop: right-click on a bubble overwrites the system context menu with the app menu
 export function onBubbleContextMenu(e) {
   if (!isToolbarMinimal(state.settings)) return;
   if (!isFinePointer()) return; // Touch: Langdruck bleibt nativ (Systemmenue + Textauswahl)
@@ -572,8 +572,8 @@ export function initBubbleMenu() {
       tapStart = null;
       return;
     }
-    // Doppel-Tap auf derselben Bubble: zweites pointerdown canceln — das ist das Systemdefault,
-    // das in Firefox das Wort unter dem Tap selektiert. click/dblclick feuern trotzdem (Pointer-Events-Spec)
+    // Double-tap on the same bubble: second pointerdown canceln — that is the system default
+    // that selects the word under the tap in Firefox. click/dblclick still fire (pointer events spec)
     if (
       isToolbarMinimal(state.settings) &&
       lastTap &&
@@ -596,8 +596,8 @@ export function initBubbleMenu() {
   });
 }
 
-// Select-All innerhalb einer Bubble (Ctrl/Cmd+A bzw. Systemmenue "Alles auswaehlen") selektiert
-// nur den Bubble-Text, nicht die ganze App; die normale Textauswahl (Ziehen/Langdruck) bleibt nativ.
+// Select-all within a bubble (Ctrl/Cmd+A or system menu "Select all") selects
+// only the bubble text, not the whole app; normal text selection (drag/long press) stays native.
 let lastBubble = null; // zuletzt per pointerdown beruehrte Bubble (Fallback ohne aktive Auswahl)
 
 function bubbleBodyForSelectAll() {
@@ -621,9 +621,9 @@ function selectBubbleBody(body) {
   sel.addRange(range);
 }
 
-// Das native "Alles auswaehlen" (Android-Systemmenue/WebView) feuert kein zuverlaessig
-// cancelbares selectall-Event, sondern setzt direkt eine dokumentweite Auswahl, die im
-// selectionchange landet - deshalb die Rueckbegrenzung auf die Bubble auch dort.
+// The native "Select all" (Android system menu/webview) does not reliably fire a
+// cancellable selectall event, but directly sets a document-wide selection that lands in
+// selectionchange - therefore the restriction to the bubble also applies there.
 function isWholeDocumentSelection(sel) {
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
   const docRange = document.createRange();
@@ -656,7 +656,7 @@ export function initBubbleSelectAll() {
   });
 }
 
-// Edit-Modus: id der Nutzernachricht, die gerade im Edit-Overlay bearbeitet wird
+// Edit mode: id of the user message currently being edited in the edit overlay
 let editingMessageId = null;
 
 export function cancelEdit() {
@@ -665,7 +665,7 @@ export function cancelEdit() {
   $("editOverlay").classList.remove("open");
 }
 
-// Edit-Overlay: Modal im Bubble-Stil mit Textarea sowie Senden-/Abbrechen-Buttons
+// Edit overlay: modal in bubble style with textarea and send/abort buttons
 function openEditOverlay(m) {
   const ta = $("editInput");
   ta.value = m.text || "";
@@ -693,14 +693,14 @@ export function initEditOverlay() {
       e.preventDefault();
       cancelEdit();
     } else if (e.key === "Enter" && !e.shiftKey) {
-      // Enter sendet immer (Shift+Enter = Zeilenumbruch)
+      // Enter always sends (Shift+Enter = line break)
       e.preventDefault();
       if (editingMessageId != null) void submitEdit(editingMessageId, ta.value);
     }
   });
 }
 
-// Bearbeiten und Erneut-senden teilen sich diesen Pfad: patchen, alles danach loeschen
+// Edit and resend share this path: patch, delete everything after that
 async function resubmitMessage(s, mid, text, attachments) {
   const updated = await api.patch(`/sessions/${s.id}/messages/${mid}`, { text, attachments });
   applyLocalMessage(updated);
@@ -719,18 +719,18 @@ async function resendMessage(m) {
   await triggerGeneration(s);
 }
 
-// Generierung nach dem Senden/Bearbeiten anstossen (serverseitige Hintergrund-Task).
+// Trigger generation after send/edit (server-side background task).
 async function triggerGeneration(s) {
   renderChat(viewMessages()); // lokal gepflegte History (send/resubmit) direkt rendern
   scrollChatToBottom(); // nach dem Absenden direkt zur neuen Nachricht/Antwort springen
   try {
-    // Chat-History baut der Server aus der Session-DB (gueltiges LLM-Format inkl. Tool-Calls);
-    // Modell/Verbindung kommen serverseitig aus dem Session-/Standard-Tile
+    // The server builds the chat history from the session DB (valid LLM format incl. tool calls);
+    // model/connection come server-side from the session/default tile
     await api.post("/chat", { session_id: s.id });
   } catch (err) {
     if (err.status === 409) {
-      // Es laeuft bereits eine Generierung (z. B. Doppel-POST): kein Fehler persistieren,
-      // sondern an den laufenden Stream anhaengen
+      // A generation is already running (e.g. double POST): do not persist an error,
+      // but attach to the running stream
       setStreamingUI(true);
       openLiveStream(s);
       await pollOnce();
@@ -750,7 +750,7 @@ async function triggerGeneration(s) {
   ensurePolling();
 }
 
-// Absenden aus dem Edit-Overlay (Senden-Button oder Enter)
+// Submit from the edit overlay (send button or Enter)
 async function submitEdit(mid, rawText) {
   const s = activeSession();
   if (!s || state.streaming || s.generating || editingMessageId !== mid) return;
@@ -800,15 +800,15 @@ const handlers = {
   },
 };
 
-// Polling des Server-seitigen Generierungsstands: die LLM-Generierung laeuft
-// serverseitig in einer Hintergrund-Task und wird in die Session persistiert.
-// Dadurch geht nichts verloren, wenn die App in den Hintergrund wechselt.
+// Polling the server-side generation state: the LLM generation runs
+// server-side in a background task and is persisted into the session.
+// Nothing is lost when the app goes to the background.
 const POLL_MS = 1200;
 let pollTimer = null;
 let pollInFlight = false;
 
-// Manifest-Sync: das Manifest traegt nur (id, ts, generating) pro Message - nur Messages
-// mit divergierendem ts werden einzeln nachgeladen; danach ist der Client-Stand aktuell.
+// Manifest sync: the manifest carries only (id, ts, generating) per message - only messages
+// with diverging ts are fetched individually; after that the client state is current.
 export async function syncFromManifest(sid, man) {
   const prevById = new Map(state.messages.filter((m) => m.id != null).map((m) => [m.id, m]));
   const next = [];
@@ -829,16 +829,16 @@ export async function pollOnce() {
     await loadSessions().catch(() => {});
     const s = activeSession();
     const generating = !!s?.generating;
-    // Watchdog: zu lange kein SSE-Event -> Verbindung silent abgestorben; Socket
-    // schliessen (sseState bleibt fuer den seq-Merge beim Reconnect), der Poll
-    // oeffnet direkt im Anschluss neu und faellt ggf. auf /messages/generating zurueck
+    // Watchdog: no SSE event for too long -> connection silently dead; socket
+    // close (sseState stays for the seq merge on reconnect), the poll
+    // reopens right away and falls back to /messages/generating if needed
     if (liveStream && Date.now() - lastSseAt > SSE_WATCHDOG_MS) closeStreamSocket();
     if (generating && s && !liveStream) openLiveStream(s);
     let synced = false;
     if (s) {
       try {
         if (state.messagesSid !== s.id || state.messages.length === 0) {
-          // Voller Stand nur bei Session-Wechsel/erstem Laden - nie im Poll-Loop
+          // Full state only on session switch/first load - never in the poll loop
           const detail = await api.get(`/sessions/${s.id}`);
           state.messages = normalizeMessages(detail.messages);
           state.messagesSid = s.id;
@@ -848,8 +848,8 @@ export async function pollOnce() {
         synced = true;
       } catch {}
     }
-    // Ohne offenen SSE-Stream (z. B. Verbindungsabbruch): Chunks der generierenden
-    // Message direkt pollen (replace auf die Live-Bubble)
+    // Without an open SSE stream (e.g. connection drop): chunks of the generating
+    // message are polled directly (replace on the live bubble)
     if (generating && s && !liveStream) {
       try {
         const live = await api.get(`/sessions/${s.id}/messages/generating`);
@@ -863,15 +863,15 @@ export async function pollOnce() {
     setStreamingUI(generating);
     if (!generating) {
       closeStreamSocket();
-      // SSE-Stand erst verwerfen, wenn der Poll den persistierten Stand frisch gelesen
-      // hat — sonst faellt die Ansicht nach Stream-Ende auf den aelteren Poll-Stand zurueck
+      // Discard the SSE state only when the poll has freshly read the persisted state
+      // — otherwise the view falls back to the older poll state after stream end
       if (synced) sseState = null;
     }
     const view = viewMessages();
     if (JSON.stringify(view) !== JSON.stringify(lastMessages)) renderChat(view);
-    // Poll-Loop solange die *offene* Session generiert oder der letzte Sync fehlschlug
-    // (sonst bliebe bei generating 1->0 ein veralteter SSE-Stand bis zum Refresh stehen) -
-    // eine Generierung im Hintergrund darf ein idle Tab nicht zum Dauer-Poll zwingen
+    // Poll loop as long as the *open* session is generating or the last sync failed
+    // (otherwise a stale SSE state would remain at generating 1->0 until refresh) -
+    // a background generation must not force an idle tab into permanent polling
     if (s?.generating || (s && !synced)) ensurePolling();
     else stopPolling();
   } finally {
@@ -890,14 +890,14 @@ export function stopPolling() {
   }
 }
 
-// In-Flight-Guard fuer send(): streaming/generating werden erst am Ende von send()
-// gesetzt und die Chat-Zeile wird erst nach den ersten awaits geleert - ein zweiter
-// Aufruf im selben Fenster (Doppel-Tap auf Senden, Enter direkt nach der Browser-
-// Diktation plus Tap) darf dieselbe Nachricht nicht erneut POSTen.
+// In-flight guard for send(): streaming/generating are only set at the end of send()
+// and the chat line is only cleared after the first awaits - a second
+// call in the same window (double-tap on send, Enter right after the browser's
+// dictation plus tap) must not POST the same message again.
 let sending = false;
 
 export async function send() {
-  // auch serverseitig laufendes generating (z. B. nach Reload) zeigt Abbrechen statt Senden
+  // server-side running generating (e.g. after reload) also shows abort instead of send
   if (state.streaming || activeSession()?.generating) {
     abortStream();
     return;
@@ -909,8 +909,8 @@ export async function send() {
     const input = $("input");
     const text = input.value.trim();
     if (!text && !state.pendingAttachments.length) return;
-    // Optimistisch: Composer sofort leeren und die eigene Nachricht als Live-Message
-    // (id=null) rendern, statt auf Upload/Persist/POST /chat zu warten; bei Fehler
+    // Optimistic: clear the composer immediately and render the own message as a live message
+    // (id=null), instead of waiting for upload/persist/POST /chat; on error
     // Rollback (siehe catch unten)
     const pending = state.pendingAttachments.splice(0);
     input.value = "";
@@ -945,10 +945,10 @@ export async function send() {
         attachments,
       });
       clearDraft(s.id); // erst nach erfolgreichem Persistieren loeschen; Rollback stellt den Entwurf via input-Event wieder her
-      // id in-place auf der optimistischen Message setzen: kein Drop/Re-Add, die
-      // Bubble wird in renderChat per Referenz uebernommen und nicht neu gebaut
+      // set id in-place on the optimistic message: no drop/re-add, the
+      // bubble is adopted in renderChat by reference and not rebuilt
       assignLocalMessageId(optimistic, created);
-      // Session-Liste (Name/Ts nach dem ersten User-Text) parallel zur Generierung laden
+      // load the session list (name/ts after the first user text) in parallel to the generation
       loadSessions().then(() => changed()).catch(() => {});
       await triggerGeneration(s);
     } catch (err) {

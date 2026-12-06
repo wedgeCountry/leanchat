@@ -1,6 +1,6 @@
-"""In-Memory-Implementierung von ``UserStoreProtocol`` fuer Unit-Tests des Service-Layers
-(ohne SQLite/Verschluesselung). Gleiche fachliche Semantik wie ``SqliteUserStore``:
-gleiche Exceptions, gleiches try_start_generating-Protokoll ('ok' | 'busy' | 'missing').
+"""In-memory implementation of ``UserStoreProtocol`` for service-layer unit tests
+(without SQLite/encryption). Same domain semantics as ``SqliteUserStore``:
+same exceptions, same try_start_generating protocol ('ok' | 'busy' | 'missing').
 """
 
 from __future__ import annotations
@@ -235,7 +235,7 @@ class InMemoryUserStore(UserStoreProtocol):
             model=values.get("model", ""),
         )
         self._models(user)[mid] = model
-        # Das erste Tile wird automatisch zum Standard (default_model_id)
+        # The first tile automatically becomes the default (default_model_id)
         stored = self._settings.setdefault(uid, {})
         if not stored.get("default_model_id"):
             stored["default_model_id"] = str(mid)

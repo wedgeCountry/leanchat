@@ -28,11 +28,11 @@ async def chat(
     service: MessageService = Depends(get_message_service),
     config: AppConfig = Depends(get_config),
 ) -> dict[str, str]:
-    """Startet eine serverseitige Generierung als Hintergrund-Task im MessageService.
+    """Starts a server-side generation as a background task in the MessageService.
 
-    Der LLM-Stream wird in den In-Memory-State des Service gelesen (SSE-Quelle fuer
-    den Client, siehe GET /stream/{sid}) und blockweise in der per-user DB persistiert;
-    der Client pollt zusaetzlich ``GET /api/sessions/{id}``.
+    The LLM stream is read into the in-memory state of the service (SSE source for
+    the client, see GET /stream/{sid}) and persisted block-wise in the per-user DB;
+    the client additionally polls ``GET /api/sessions/{id}``.
     """
     ctx = await store.load_chat_context(user, req.session_id)
     if ctx is None:
@@ -41,24 +41,24 @@ async def chat(
     conn = resolve_llm_connection(ctx.session_settings, ctx.user_settings, ctx.llm_models, config)
     base_url = conn.base_url
     try:
-        # DNS-Lookup in validate_llm_base_url ist blockierend -> nicht auf dem Event-Loop
+        # DNS lookup in validate_llm_base_url is blocking -> not on the event loop
         await asyncio.to_thread(validate_llm_base_url, base_url, config.allow_private_llm)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     api_key = conn.api_key
     flags = {key: stored_bool(ctx.user_settings, key) for key in BOOL_SETTINGS}
-    # Effektiver System-Prompt: nicht-leerer Session-Prompt gewinnt, sonst der globale Settings-Prompt
+    # Effective system prompt: a non-empty session prompt wins, else the global settings prompt
     system_prompt = resolve_system_prompt(ctx.session_settings, ctx.user_settings)
-    # Chat-History serverseitig aus der DB bauen (gueltiges Format inkl. Tool-Calls),
-    # nicht aus dem Client-Request uebernehmen
+    # Build the chat history server-side from the DB (valid format incl. tool calls),
+    # do not take it from the client request
     llm_ctx = build_llm_context([m.model_dump() for m in ctx.messages], system_prompt=system_prompt, attachments_by_id=ctx.attachments)
     payload = {
         "model": conn.model,
         "stream": True,
         "messages": llm_ctx.compile(),
     }
-    # generating-Flag atomar unter dem Session-Lock setzen (TOCTOU-frei); ein verwaistes
-    # Flag nach Server-Neustart wird im Service geheilt
+    # Set the generating flag atomically under the session lock (TOCTOU-free); a stale
+    # flag after a server restart is healed in the service
     status = await service.start_generation(user, req.session_id, base_url, api_key, payload, flags, read_timeout_s=config.llm_read_timeout_s or None)
     if status == "missing":
         raise SessionNotFound(req.session_id)
@@ -74,11 +74,11 @@ async def chat_stream(
     store: UserStoreProtocol = Depends(get_store),
     service: MessageService = Depends(get_message_service),
 ) -> StreamingResponse:
-    """SSE-Stream der Live-Daten aus dem In-Memory-State des MessageService.
+    """SSE stream of live data from the in-memory state of the MessageService.
 
-    Events: ``state`` (versioniert: seq + vollstaendige Message-Liste inkl. Live-Messages
-    mit id=null), ``done`` (Generierung beendet), ``idle`` (Session nicht hot / keine
-    laufende Generierung - Client liest den Stand ueber GET /api/sessions/{sid}).
+    Events: ``state`` (versioned: seq + full message list incl. live messages with
+    id=null), ``done`` (generation finished), ``idle`` (session not hot / no running
+    generation - client reads the state via GET /api/sessions/{sid}).
     """
     if not await store.session_exists(user, sid):
         raise SessionNotFound(sid)
@@ -104,9 +104,9 @@ async def abort(
     if not await store.session_exists(user, req.session_id):
         raise HTTPException(status_code=404, detail="Session nicht gefunden")
     service.request_abort(user, req.session_id)
-    # Ohne laufende Task ist generating verwaist (z. B. Server-Neustart mitten in einer
-    # Generierung): Abbrechen setzt das Flag zurueck, sonst pollt der Client endlos.
-    # Bei laufender Task setzt der finale Flush der Task das Flag.
+    # Without a running task, generating is stale (e.g. server restart mid-generation):
+    # abort resets the flag, otherwise the client polls forever. With a running task the
+    # task's final flush sets the flag.
     await store.clear_generating_if_idle(user, req.session_id, service.is_running(user, req.session_id))
     service.forget_abort_if_idle(user, req.session_id)
     return {"status": "aborted"}

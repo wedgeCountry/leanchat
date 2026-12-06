@@ -1,18 +1,18 @@
-"""Invarianten-Tests fuer den MessageService (app/services/chat.py) — die architektonischen
-Regeln als executable Spec:
+"""Invarianten-Tests for the MessageService (app/services/chat.py) — the architektonischen
+Regeln as executable Spec:
 
-1. Schreib-Funnel: Mutationen landen ZUERST im In-Memory-State des Service (id=None),
-   werden DANN persistiert (write-through: Antwort erst nach erfolgreichem Store-Schreiben)
-   und DANN als versioniertes SSE-state-Event publiziert (seq steigt monoton).
-2. Bei Persist-Fehler Rollback des Memory (nie divergenter Zustand).
-3. Per-Session-Lock serialisiert konkurrierende Mutationen.
-4. Hot-State wird nach TTL evictiert und aus der DB (truth at rest) neu geladen — nie
-   waehrend eine Generierung laeuft.
-5. Generierung: Live-Messages (id=None) erscheinen in state-Events, bekommen nach dem
-   Persistieren echte ids; bei Abort werden verworfene Live-Messages aus dem Memory entfernt.
+1. Write funnel: mutations land FIRST in the in-memory state of the service (id=None),
+   are Then persisted (write-through: Response erst after erfolgreichem Store-Schreiben)
+   and Then as versioniertes SSE-state event publiziert (seq steigt monoton).
+2. On persist error, rollback of the memory (never a divergent state).
+3. Per-session lock serialisiert konkurrierende Mutationen.
+4. Hot state is evicted after TTL and reloaded from the DB (truth at rest) — never
+   while a Generation runs.
+5. Generation: live messages (id=None) appear in state events, get real ids after
+   Persistieren echte ids; at Abort are verworfene Live-Messages from the Memory entfernt.
 
-Laufen gegen InMemoryUserStore (kein SQLite noetig). Pro Test genau ein asyncio.run
-(asyncio.Lock bindet an den Loop).
+Laufen against InMemoryUserStore (no SQLite noetig). Pro Test genau a asyncio.run
+(asyncio.Lock binds to the loop).
 """
 
 from __future__ import annotations
@@ -55,8 +55,8 @@ def _sse(*deltas) -> str:
 
 
 def test_write_through_memory_first_then_persist(svc, store, user, monkeypatch):
-    """Mutation ist waehrend des Store-Schreibens schon im Memory (id=None), die Antwort
-    kommt erst danach und das Memory uebernimmt die persistierte id."""
+    """Mutation is already in memory (id=None) while the store write is running; the response
+    comes only afterwards and the memory takes over the persisted id."""
     observed = {}
     orig = store.add_message
 
@@ -147,11 +147,11 @@ def test_eviction_reloads_from_store_but_never_during_generation(user, store):
         await svc.add_message(user, sid, MessageIn(role="user", text="persistiert"))
         key = svc._key(user, sid)
         st1 = svc._sessions[key]
-        # TTL abgelaufen, keine Generierung/Subscriber -> evict + reload aus dem Store
+        # TTL abgelaufen, no Generation/Subscriber -> evict + reload from the Store
         st2 = await svc._hot(user, sid)
         assert st2 is not st1, "Hot-State wurde evictiert und neu geladen"
         assert [m.text for m in st2.messages] == [m.text for m in st1.messages], "Reload liefert DB-Stand"
-        # laufende Generierung schuetzt vor Eviction
+        # laufende Generation protects before Eviction
         st2.generation = asyncio.Event()
         st3 = await svc._hot(user, sid)
         assert svc._sessions[key] is st2 and st3 is st2, "keine Eviction waehrend Generierung"
@@ -193,8 +193,8 @@ def test_abort_discards_live_messages_from_memory(svc, store, user, monkeypatch)
     release = asyncio.Event()
 
     async def fake_stream(*args, **kwargs):
-        yield _sse({"reasoning_content": "denke "})  # Block 1 (schliesst sich beim naechsten Chunk)
-        yield _sse({"content": "Teil 1 "})  # oeffnet message-Block
+        yield _sse({"reasoning_content": "denke "})  # Block 1 (closes  when naechsten Chunk)
+        yield _sse({"content": "Teil 1 "})  # opens message-Block
         await release.wait()
         yield _sse({"content": "VERWORFEN"})
         yield "data: [DONE]\n\n"
@@ -219,9 +219,9 @@ def test_abort_discards_live_messages_from_memory(svc, store, user, monkeypatch)
 
 
 def test_subscriber_queue_bounded_drop_oldest_keeps_done_sentinel(svc, store, user):
-    """Subscriber-Queues sind begrenzt (maxsize): bei Ueberlauf wird das aelteste
-    state-Event verworfen (Voll-Snapshot, das neueste genuegt), der None-Sentinel
-    ('done') wird nie verworfen."""
+    """Subscriber queues are begrenzt (maxsize): at Ueberlauf is the aelteste
+    state event is discarded (full snapshot, the newest suffices), the None sentinel
+    ('done') is never discarded."""
 
     async def main():
         sid = (await store.create_session(user, "S")).id
@@ -232,7 +232,7 @@ def test_subscriber_queue_bounded_drop_oldest_keeps_done_sentinel(svc, store, us
             state.seq += 1
             svc._publish(state)
         assert q.qsize() == 3, "Queue bleibt begrenzt (Drop-Oldest)"
-        svc._put(q, None)  # volle Queue + Sentinel -> aeltestes state-Event wird verworfen
+        svc._put(q, None)  # full queue + sentinel -> oldest state event is discarded
         drained = []
         while not q.empty():
             drained.append(q.get_nowait())
@@ -243,8 +243,8 @@ def test_subscriber_queue_bounded_drop_oldest_keeps_done_sentinel(svc, store, us
 
 
 def test_manifest_marks_live_block_as_generating(svc, store, user, monkeypatch):
-    """Manifest: persistierte Messages als (id, ts, generating=false), der offene Live-Block
-    der laufenden Generierung zusaetzlich als {id: null, ts: 0, generating: true}."""
+    """Manifest: persistierte Messages as (id, ts, generating=false), the offene Live-Block
+    the laufenden Generation additionally as {id: null, ts: 0, generating: true}."""
     release = asyncio.Event()
 
     async def fake_stream(*args, **kwargs):
@@ -260,12 +260,12 @@ def test_manifest_marks_live_block_as_generating(svc, store, user, monkeypatch):
         task = asyncio.create_task(svc.generate(user, sid, "http://llm.test/v1", "k", {"messages": []}))
         while not svc.is_running(user, sid):
             await asyncio.sleep(0.01)
-        await store.set_generating(user, sid, True)  # direkter generate()-Lauf setzt das DB-Flag nicht
+        await store.set_generating(user, sid, True)  # direkter generate()-Lauf setzt the DB-Flag not
         while not any(m.id is None for m in svc._sessions[svc._key(user, sid)].messages):
             await asyncio.sleep(0.01)
         man = await svc.manifest(user, sid)
         live = svc.live_message(user, sid)
-        live_snapshot = (live[0], live[1].id, live[1].text) if live else None  # vor release kopieren (Referenz mutiert)
+        live_snapshot = (live[0], live[1].id, live[1].text) if live else None  # before release kopieren (Referenz mutated)
         release.set()
         await asyncio.wait_for(task, timeout=5)
         man_after = await svc.manifest(user, sid)
@@ -286,15 +286,15 @@ def test_manifest_unknown_session_is_none(svc, user):
 
 
 def test_stream_emits_heartbeat_ping_while_generation_stalls(user, store):
-    """Heartbeat: haelt die Generierung laenger still (z. B. langer Tool-Call ohne
-    Chunks), sendet stream() trotzdem regelmaessig ping-Events - sonst kappt ein
-    Proxy/NAT die byte-idle SSE-Verbindung nach seinem Idle-Timeout unbemerkt."""
+    """Heartbeat: keeps the generation silent for longer (e.g. long tool call without
+    Chunks), sendet stream() trotzdem regelmaessig ping events - sonst kappt a
+    proxy/NAT silently cuts the byte-idle SSE connection after its idle timeout."""
     svc = MessageService(store, sse_heartbeat_s=0.05)
 
     async def main():
         sid = (await store.create_session(user, "S")).id
         state = await svc._hot(user, sid)
-        state.generation = asyncio.Event()  # laufend, aber keine Events
+        state.generation = asyncio.Event()  # laufend, aber no Events
         agen = svc.stream(user, sid)
         first = await asyncio.wait_for(agen.__anext__(), timeout=1)
         assert first["type"] == "state"
@@ -316,14 +316,14 @@ def test_stream_emits_heartbeat_ping_while_generation_stalls(user, store):
 
 
 def test_finalized_event_published_when_block_closes_mid_stream(svc, store, user, monkeypatch):
-    """Per-Bubble-Finalize: schliesst sich mitten im Stream ein Block (Typwechsel), wird
-    ein finalized-Event mit id/ts des persistierten Blocks publiziert (seq steigt
-    monoton), bevor die naechsten Chunks kommen - der Client kann die Bubble damit
-    sofort als persistiert markieren statt auf den naechsten state-Snapshot zu warten."""
+    """Per-Bubble-Finalize: closes mid-stream (type change), is
+    a finalized event with id/ts the persistierten Blocks publiziert (seq steigt
+    monotonically), before the next chunks arrive - the client can thus
+    mark the bubble as persisted immediately instead of waiting for the next state snapshot."""
 
     async def fake_stream(*args, **kwargs):
         yield _sse({"reasoning_content": "denke "})
-        yield _sse({"content": "Antwort"})  # schliesst den reasoning-Block
+        yield _sse({"content": "Antwort"})  # closes the reasoning-Block
         yield _sse({"content": " mehr"})
 
     monkeypatch.setattr("app.services.chat.stream_completion", fake_stream)
