@@ -735,3 +735,65 @@ def test_chat_stream_publishes_each_chunk_progressively_before_done(client, auth
     assert live_texts == ["Ha", "Hallo ", "Hallo Welt"], f"jeder Chunk einzeln publiziert: {live_texts}"
     seqs = [e["seq"] for e in state_events]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), "seq steigt pro Event"
+
+
+def test_chat_stream_sends_heartbeat_ping_while_upstream_stalls(client, app, auth_headers, monkeypatch):
+    """Heartbeat Ende-zu-Ende ueber den Router: stalled die Upstream-Generierung nach
+    einem Chunk (kein weiterer Read), muss der SSE-Stream trotzdem ping-Events senden,
+    bevor done kommt - sonst verliert ein idle-Timeoutter Proxy die Verbindung mitten
+    in der Generierung."""
+    app.state.message_service._sse_heartbeat_s = 0.05
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        async def body():
+            yield b'data: {"choices":[{"delta":{"content":"Teil A "}}]}\n\n'
+            await asyncio.sleep(0.4)  # haengender Read: keine weiteren Chunks
+            yield b'data: {"choices":[{"delta":{"content":"Teil B"}}]}\n\n'
+            yield b"data: [DONE]\n\n"
+
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+
+    def factory(**kwargs):
+        kwargs.pop("timeout", None)
+        return RealAsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr("app.services.llm.httpx.AsyncClient", factory)
+    sid = _new_session(client, auth_headers)
+    _post_user_message(client, auth_headers, sid)
+    assert _start_chat(client, auth_headers, sid).status_code == 202
+
+    with client.stream("GET", f"/api/chat/stream/{sid}", headers=auth_headers) as res:
+        assert res.status_code == 200
+        body = res.read().decode("utf-8")
+
+    events = _parse_sse_events(body)
+    pings = [e for e in events if e["type"] == "ping"]
+    assert pings, "waehrend des Upstream-Stillstands muessen ping-Events auf dem SSE-Stream erscheinen"
+    assert events[-1]["type"] == "done"
+
+
+
+def test_chat_stalled_upstream_read_timeout_ends_generation_with_error(client, app, auth_headers, stalled_sse_server):
+    """Ende-zu-Ende: stalled der LLM-Upstream mitten im Stream (keine Bytes mehr, aber
+    Verbindung offen), muss der Read-Timeout die Generierung beenden (Fehler-System-
+    Message persistiert, generating=0, SSE endet mit done) statt ewig zu haengen -
+    sonst stoppen die Bubbles mitten in der Generierung und erst Abort/Refresh hilft."""
+    app.state.config.default_llm_host = "127.0.0.1"
+    app.state.config.default_llm_port = str(stalled_sse_server)
+    app.state.config.llm_read_timeout_s = 0.2
+
+    sid = _new_session(client, auth_headers)
+    _post_user_message(client, auth_headers, sid)
+    assert _start_chat(client, auth_headers, sid).status_code == 202
+
+    with client.stream("GET", f"/api/chat/stream/{sid}", headers=auth_headers) as res:
+        assert res.status_code == 200
+        body = res.read().decode("utf-8")  # darf nicht ewig haengen
+
+    events = _parse_sse_events(body)
+    assert events[-1]["type"] == "done", "SSE-Stream endet mit done statt haengenzubleiben"
+    detail = client.get(f"/api/sessions/{sid}", headers=auth_headers).json()
+    assert detail["generating"] is False, "generating-Flag wird durch den finalen Flush geheilt"
+    assert any(m["role"] == "system" for m in detail["messages"]), "Read-Timeout wird als Fehler-System-Message persistiert"
+    texts = [m["text"] for m in detail["messages"]]
+    assert not any("Teil A" in t for t in texts), "der offene (nicht abgeschlossene) Block wird bei Fehler verworfen, nie persistiert"

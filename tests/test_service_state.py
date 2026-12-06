@@ -283,3 +283,68 @@ def test_manifest_marks_live_block_as_generating(svc, store, user, monkeypatch):
 def test_manifest_unknown_session_is_none(svc, user):
     assert asyncio.run(svc.manifest(user, "unbekannt")) is None
     assert svc.live_message(user, "unbekannt") is None
+
+
+def test_stream_emits_heartbeat_ping_while_generation_stalls(user, store):
+    """Heartbeat: haelt die Generierung laenger still (z. B. langer Tool-Call ohne
+    Chunks), sendet stream() trotzdem regelmaessig ping-Events - sonst kappt ein
+    Proxy/NAT die byte-idle SSE-Verbindung nach seinem Idle-Timeout unbemerkt."""
+    svc = MessageService(store, sse_heartbeat_s=0.05)
+
+    async def main():
+        sid = (await store.create_session(user, "S")).id
+        state = await svc._hot(user, sid)
+        state.generation = asyncio.Event()  # laufend, aber keine Events
+        agen = svc.stream(user, sid)
+        first = await asyncio.wait_for(agen.__anext__(), timeout=1)
+        assert first["type"] == "state"
+        pings = 0
+
+        async def collect():
+            nonlocal pings
+            async for ev in agen:
+                if ev["type"] == "ping":
+                    pings += 1
+                    if pings >= 2:
+                        return
+
+        await asyncio.wait_for(collect(), timeout=2)
+        await agen.aclose()
+        return pings
+
+    assert asyncio.run(main()) >= 2, "mindestens zwei ping-Events waehrend der Stillstandsphase"
+
+
+def test_finalized_event_published_when_block_closes_mid_stream(svc, store, user, monkeypatch):
+    """Per-Bubble-Finalize: schliesst sich mitten im Stream ein Block (Typwechsel), wird
+    ein finalized-Event mit id/ts des persistierten Blocks publiziert (seq steigt
+    monoton), bevor die naechsten Chunks kommen - der Client kann die Bubble damit
+    sofort als persistiert markieren statt auf den naechsten state-Snapshot zu warten."""
+
+    async def fake_stream(*args, **kwargs):
+        yield _sse({"reasoning_content": "denke "})
+        yield _sse({"content": "Antwort"})  # schliesst den reasoning-Block
+        yield _sse({"content": " mehr"})
+
+    monkeypatch.setattr("app.services.chat.stream_completion", fake_stream)
+
+    async def main():
+        sid = (await store.create_session(user, "S")).id
+        await svc.add_message(user, sid, MessageIn(role="user", text="Frage"))
+        state = svc._sessions[svc._key(user, sid)]
+        q: asyncio.Queue = asyncio.Queue()
+        state.subscribers.add(q)
+        await svc.generate(user, sid, "http://llm.test/v1", "k", {"messages": []})
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        return events
+
+    events = asyncio.run(main())
+    fin = [e for e in events if e and e["type"] == "finalized"]
+    assert fin, "kein finalized-Event beim Block-Abschluss publiziert"
+    blocks = fin[0]["blocks"]
+    assert len(blocks) == 1 and blocks[0]["kind"] == "reasoning"
+    assert blocks[0]["id"] is not None and blocks[0]["ts"] > 0, "finalized traegt id+ts des persistierten Blocks"
+    seqs = [e["seq"] for e in events if e is not None]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), "seq steigt strikt monoton ueber alle Events"

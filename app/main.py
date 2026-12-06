@@ -51,7 +51,7 @@ def create_app(
     app.state.user = single_user_identity(cfg.secret)
     app.state.db = Database(cfg.data_dir, cfg.users_dir)
     app.state.store = SqliteUserStore(app.state.db)
-    app.state.message_service = MessageService(app.state.store, hot_ttl_s=cfg.hot_session_ttl_s)
+    app.state.message_service = MessageService(app.state.store, hot_ttl_s=cfg.hot_session_ttl_s, sse_heartbeat_s=cfg.sse_heartbeat_s)
     app.state.visit_stacks = VisitStackStore(cfg.visit_stack_size)
     app.add_middleware(
         VisitStackMiddleware,

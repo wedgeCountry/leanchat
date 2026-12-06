@@ -66,6 +66,8 @@ class AppConfig(BaseModel):
     max_user_storage_bytes: int = Field(default=DEFAULT_MAX_USER_STORAGE_BYTES, ge=1)
     max_request_bytes: int = Field(default=DEFAULT_MAX_REQUEST_BYTES, ge=1)
     hot_session_ttl_s: float = Field(default=300.0, ge=0)  # In-Memory-Session-State im MessageService
+    sse_heartbeat_s: float = Field(default=15.0, ge=0)  # Ping-Intervall auf dem SSE-Stream (0 = aus)
+    llm_read_timeout_s: float = Field(default=300.0, ge=0)  # Read-Timeout fuer den LLM-Upstream-Stream (0 = keiner)
     visit_stack_size: int = Field(default=DEFAULT_VISIT_STACK_SIZE, ge=1)  # Page-Visit-Stack pro User/Session
 
     @model_validator(mode="after")
@@ -96,6 +98,8 @@ class AppConfig(BaseModel):
             "max_user_storage_bytes": self.max_user_storage_bytes,
             "max_request_bytes": self.max_request_bytes,
             "hot_session_ttl_s": self.hot_session_ttl_s,
+            "sse_heartbeat_s": self.sse_heartbeat_s,
+            "llm_read_timeout_s": self.llm_read_timeout_s,
             "visit_stack_size": self.visit_stack_size,
         }
 
@@ -142,6 +146,8 @@ ENV_FIELD_SPEC: dict[str, tuple[str, Callable[[str], Any]]] = {
     "max_user_storage_bytes": ("LEANCHAT_MAX_USER_STORAGE_BYTES", int),
     "max_request_bytes": ("LEANCHAT_MAX_REQUEST_BYTES", int),
     "hot_session_ttl_s": ("LEANCHAT_HOT_SESSION_TTL_S", float),
+    "sse_heartbeat_s": ("LEANCHAT_SSE_HEARTBEAT_S", float),
+    "llm_read_timeout_s": ("LEANCHAT_LLM_READ_TIMEOUT_S", float),
     "visit_stack_size": ("LEANCHAT_VISIT_STACK_SIZE", int),
 }
 

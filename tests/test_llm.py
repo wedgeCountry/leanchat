@@ -126,3 +126,26 @@ def test_llm_url_validator_allows_private_with_flag():
 def test_llm_url_validator_rejects_credentials_in_url():
     with pytest.raises(ValueError, match="Credentials"):
         LlmUrlValidator(allow_private=True).validate("http://user:pass@8.8.8.8/v1")
+
+
+
+def test_stream_completion_read_timeout_interrupts_stalled_upstream(stalled_sse_server):
+    """Ein haengender Upstream-Read (Verbindung offen, keine Bytes mehr) darf die
+    Generierung nicht ewig blockieren: mit read_timeout_s wirft der Read nach kurzer
+    Zeit httpx.ReadTimeout - der Aufrufer persistiert dann eine Fehlermeldung und
+    sendet done (statt dass der Stream ewig haengt und generating=1 bleibt)."""
+    import httpx
+
+    from app.services.llm import stream_completion
+
+    async def main():
+        t0 = time.monotonic()
+        chunks = []
+        with pytest.raises(httpx.ReadTimeout):
+            async for c in stream_completion(f"http://127.0.0.1:{stalled_sse_server}/v1", "k", {"messages": []}, read_timeout_s=0.2):
+                chunks.append(c)
+        return chunks, time.monotonic() - t0
+
+    chunks, elapsed = asyncio.run(main())
+    assert chunks and "Teil A" in chunks[0], "erster Chunk kam vor dem Stall an"
+    assert elapsed < 5, "Read-Timeout muss den haengenden Read nach ~0.2s werfen"

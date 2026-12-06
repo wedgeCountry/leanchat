@@ -33,6 +33,7 @@ from .sse import SseParser
 from .store import MessageNotFound, SessionNotFound, UserStoreProtocol
 
 DEFAULT_HOT_TTL_S = 300.0
+DEFAULT_SSE_HEARTBEAT_S = 15.0
 
 # Puffer pro SSE-Subscriber (Voll-Snapshot-Events); bei Ueberlauf Drop-Oldest, siehe _put
 _SUBSCRIBER_QUEUE_MAX = 8
@@ -220,6 +221,8 @@ class _GenerationRun:
         settings: dict[str, bool] | None,
         publish: Callable[[_SessionState], None],
         publish_chunks: Callable[[_SessionState, list[dict[str, Any]]], None],
+        publish_finalized: Callable[[_SessionState, list[dict[str, Any]]], None],
+        read_timeout_s: float | None = None,
     ) -> None:
         self._store = store
         self._user = user
@@ -230,6 +233,8 @@ class _GenerationRun:
         self._api_key = api_key
         self._payload = payload
         self._settings = settings
+        self._publish_finalized = publish_finalized
+        self._read_timeout_s = read_timeout_s
         self._publish = publish
         self._publish_chunks = publish_chunks
         self.acc = _StreamAccumulator(state.messages)
@@ -240,7 +245,7 @@ class _GenerationRun:
         try:
             # Existenz ist ueber _hot beim Start geprueft; das generating-Flag setzt
             # der Aufrufer atomar (try_start_generating)
-            async for chunk in stream_completion(self._base_url, self._api_key, self._payload, settings=self._settings, abort=self._abort):
+            async for chunk in stream_completion(self._base_url, self._api_key, self._payload, settings=self._settings, abort=self._abort, read_timeout_s=self._read_timeout_s):
                 if self._abort.is_set():
                     break
                 for j in parser.feed(chunk):
@@ -257,7 +262,9 @@ class _GenerationRun:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - Fehler wird als System-Message persistiert
-            self.error = self.error or str(exc)
+            # str(httpx.ReadTimeout()) ist leer - ohne Fallback waere error='' falsy und
+            # keine Fehler-Message persistiert
+            self.error = self.error or str(exc) or f"LLM-Stream fehlgeschlagen ({type(exc).__name__})"
         finally:
             await self._final_flush()
 
@@ -271,6 +278,9 @@ class _GenerationRun:
         for m, s in zip(closed, stored):
             m.id = s.id
             m.ts = s.ts
+        # Per-Bubble-Finalize melden: id/ts der persistierten Bloecke pushen
+        self._state.seq += 1
+        self._publish_finalized(self._state, [{"id": m.id, "ts": m.ts, "kind": m.type} for m in closed])
 
     async def _final_flush(self) -> None:
         """Ein einziges DB-Oeffnen am Stream-Ende: bei normalem Ende wird der letzte
@@ -301,9 +311,10 @@ class _GenerationRun:
 class MessageService:
     """In-Memory-Message-Store + Schreib-Funnel + Persistenz-Orchestrierung."""
 
-    def __init__(self, store: UserStoreProtocol, hot_ttl_s: float = DEFAULT_HOT_TTL_S) -> None:
+    def __init__(self, store: UserStoreProtocol, hot_ttl_s: float = DEFAULT_HOT_TTL_S, sse_heartbeat_s: float = DEFAULT_SSE_HEARTBEAT_S) -> None:
         self._store = store
         self._hot_ttl_s = hot_ttl_s
+        self._sse_heartbeat_s = sse_heartbeat_s
         self._sessions: dict[str, _SessionState] = {}
         self._abort_requested: set[str] = set()
         # Starke Referenzen auf laufende Hintergrund-Tasks, damit der GC sie nicht killt
@@ -382,6 +393,18 @@ class MessageService:
             except asyncio.QueueFull:
                 # Ein verworfener append-Chunk wuerde den Client-Stand korrumpieren ->
                 # bei Ueberlauf Voll-Snapshot statt Chunk (selbstheilend per seq-Merge)
+                self._put(q, self._state_event(state))
+
+    def _publish_finalized(self, state: _SessionState, blocks: list[dict[str, Any]]) -> None:
+        """Abgeschlossene (persistierte) Bloecke als finalized-Event publizieren: der Client
+        versieht die Live-Bubbles sofort mit id/ts, statt auf den naechsten state-Snapshot
+        zu warten. Bei Queue-Ueberlauf Voll-Snapshot (selbstheilend per seq-Merge)."""
+        state.last_touch = time.monotonic()
+        ev = {"type": "finalized", "seq": state.seq, "blocks": blocks}
+        for q in state.subscribers:
+            try:
+                q.put_nowait(ev)
+            except asyncio.QueueFull:
                 self._put(q, self._state_event(state))
 
     # --- Status / Abort ---
@@ -492,6 +515,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None = None,
+        read_timeout_s: float | None = None,
     ) -> str:
         """Heissen Zustand anlegen und die Generierung als Hintergrund-Task starten.
 
@@ -517,7 +541,7 @@ class MessageService:
             if key in self._abort_requested:
                 self._abort_requested.discard(key)
                 abort.set()
-            task = asyncio.create_task(self._run_task(user, sid, key, state, abort, base_url, api_key, payload, settings))
+            task = asyncio.create_task(self._run_task(user, sid, key, state, abort, base_url, api_key, payload, settings, read_timeout_s))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
             return "ok"
@@ -530,6 +554,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None = None,
+        read_timeout_s: float | None = None,
     ) -> None:
         """Direkter Lauf ohne Task-Registrierung (Tests). Unbekannte Session = No-Op."""
         try:
@@ -543,7 +568,7 @@ class MessageService:
             self._abort_requested.discard(key)
             abort.set()
         try:
-            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings)
+            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings, read_timeout_s)
         finally:
             state.generation = None
             self._finish(key, state)
@@ -559,9 +584,10 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None,
+        read_timeout_s: float | None = None,
     ) -> None:
         try:
-            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings)
+            await self._generate(user, sid, state, abort, base_url, api_key, payload, settings, read_timeout_s)
         finally:
             state.generation = None
             self._finish(key, state)
@@ -606,13 +632,29 @@ class MessageService:
             return None
         return state.seq, open_blocks[-1]
 
+    async def _heartbeat(self, q: asyncio.Queue[dict[str, Any] | None]) -> None:
+        """Regelmaessig ping-Events in die Subscriber-Queue legen, solange der Stream offen
+        ist: haelt die SSE-Verbindung bei Proxies/NATs lebendig, wenn die Generierung laenger
+        keine Chunks liefert. Bei voller Queue wird der Ping verworfen - ein Heartbeat darf
+        nie ein echtes Event verdraengen."""
+        while True:
+            await asyncio.sleep(self._sse_heartbeat_s)
+            try:
+                q.put_nowait({"type": "ping"})
+            except asyncio.QueueFull:
+                pass
+
     async def stream(self, user: UserIdentity, sid: str) -> AsyncIterator[dict[str, Any]]:
         """SSE-Event-Stream einer Session aus dem In-Memory-State.
 
         ``state`` (seq + vollstaendige Message-Liste inkl. Live-Messages mit id=null -
         beim Connect und bei Mutationen), ``chunk`` (nur die neuen Stream-Fragmente
-        waehrend der Generierung), ``done`` (Generierung beendet), ``idle`` (Session
-        nicht hot / keine laufende Generierung - Client faellt auf das Manifest zurueck).
+        waehrend der Generierung), ``finalized`` (id/ts abgeschlossener, persistierter
+        Bloecke beim Block-Abschluss - Client versieht die Live-Bubbles sofort mit id/ts),
+        ``ping`` (Heartbeat ohne seq, nur Liveness -
+        haelt die Verbindung bei Idle-Timeouts von Proxies offen), ``done`` (Generierung
+        beendet), ``idle`` (Session nicht hot / keine laufende Generierung - Client faellt
+        auf das Manifest zurueck).
         """
         state = self._sessions.get(self._key(user, sid))
         if state is None or state.generation is None:
@@ -621,6 +663,7 @@ class MessageService:
         q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_MAX)
         state.subscribers.add(q)
         state.last_touch = time.monotonic()
+        hb = asyncio.create_task(self._heartbeat(q)) if self._sse_heartbeat_s > 0 else None
         try:
             yield self._state_event(state)
             while True:
@@ -631,6 +674,12 @@ class MessageService:
                 yield ev
         finally:
             state.subscribers.discard(q)
+            if hb is not None:
+                hb.cancel()
+                try:
+                    await hb
+                except asyncio.CancelledError:
+                    pass
 
     # --- Generierungs-Loop ---
 
@@ -644,6 +693,7 @@ class MessageService:
         api_key: str,
         payload: dict[str, Any],
         settings: dict[str, bool] | None,
+        read_timeout_s: float | None = None,
     ) -> None:
         """Streamt eine Chat-Completion in den In-Memory-State (Live-Messages mit id=None,
         SSE-Quelle) und persistiert abgeschlossene Bloecke write-through ueber den Store.
@@ -653,5 +703,5 @@ class MessageService:
         eins am Ende); der offene Block bleibt im Speicher und wird bei Abort/Fehler
         verworfen (aus dem Memory entfernt, nie persistiert).
         """
-        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks)
+        run = _GenerationRun(self._store, user, sid, state, abort, base_url, api_key, payload, settings, publish=self._publish, publish_chunks=self._publish_chunks, publish_finalized=self._publish_finalized, read_timeout_s=read_timeout_s)
         await run.run()

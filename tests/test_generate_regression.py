@@ -241,9 +241,10 @@ def test_generate_passes_stream_contract_through(svc, store, user, monkeypatch):
         sid = (await store.create_session(user, "S")).id
         seen: dict = {}
 
-        async def fake_stream(base_url, api_key, payload, settings=None, client_factory=None, abort=None):
+        async def fake_stream(base_url, api_key, payload, settings=None, client_factory=None, abort=None, read_timeout_s=None):
             state = svc._sessions[svc._key(user, sid)]
             seen["call"] = (base_url, api_key, payload, settings)
+            seen["read_timeout_s"] = read_timeout_s
             seen["abort_is_generation"] = abort is not None and abort is state.generation
             yield _sse({"content": "x"})
 
@@ -253,6 +254,7 @@ def test_generate_passes_stream_contract_through(svc, store, user, monkeypatch):
 
     seen = asyncio.run(main())
     assert seen["call"] == (BASE, "key-9", {"model": "m1"}, {"show_system_prompt": False})
+    assert seen["read_timeout_s"] is None, "ohne expliziten Timeout wird keiner durchgereicht"
     assert seen["abort_is_generation"] is True
 
 
