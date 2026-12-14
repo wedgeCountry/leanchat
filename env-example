@@ -63,6 +63,9 @@ LEANCHAT_ALLOW_PRIVATE_LLM=1
 # --- Voice companion (STT/TTS server from vendors/voice_companion-*.whl) ---
 # If the voice companion runs on a different port, adjust here.
 # LEANCHAT_VOICE_BASE=http://127.0.0.1:8001
+# Bearer key sent to the voice companion on every call (HTTP and WebSocket);
+# required when SPEAK_API_KEY is set there
+# LEANCHAT_VOICE_API_KEY=
 
 # --- Server address for `python -m app` ---
 LEANCHAT_HOST=127.0.0.1

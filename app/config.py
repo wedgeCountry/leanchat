@@ -56,6 +56,10 @@ class AppConfig(BaseModel):
     default_model: str = "gpt-4o-mini"
     app_name: str = Field(default="LeanChat", min_length=1)
     voice_base: str = Field(default="http://127.0.0.1:8001", min_length=1)
+    # Bearer key for the voice companion (speak) when SPEAK_API_KEY is set there;
+    # sent on every /api/voice/* upstream call, HTTP and WebSocket alike.
+    # Deliberately NOT persisted (to_dict) - secrets stay in .env.
+    voice_api_key: str = ""
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     ssl_certfile: Path | None = None
@@ -136,6 +140,7 @@ ENV_FIELD_SPEC: dict[str, tuple[str, Callable[[str], Any]]] = {
     "default_model": ("LEANCHAT_MODEL", str),
     "app_name": ("LEANCHAT_APP_NAME", str),
     "voice_base": ("LEANCHAT_VOICE_BASE", str),
+    "voice_api_key": ("LEANCHAT_VOICE_API_KEY", str),
     "host": ("LEANCHAT_HOST", str),
     "port": ("LEANCHAT_PORT", int),
     "ssl_certfile": ("LEANCHAT_SSL_CERTFILE", _parse_env_path),
