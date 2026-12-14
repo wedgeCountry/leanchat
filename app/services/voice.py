@@ -73,7 +73,7 @@ async def check_voice_ready(
 
     Returns the per-component readiness ({"stt": ..., "tts": ..., "chat": ...});
     None when the companion does not know /ready (404, older version), so the
-    caller can fall back to the liveness check. False on network errors.
+    caller can fall back to the liveness check. All-False on network errors.
     """
     factory = client_factory or httpx.AsyncClient
     url = base_url.rstrip("/") + "/ready"
@@ -81,7 +81,7 @@ async def check_voice_ready(
         async with factory(timeout=HEALTH_TIMEOUT, headers=_auth_headers(api_key)) as client:
             res = await client.get(url)
     except NETWORK_ERRORS:
-        return False
+        return {"stt": False, "tts": False, "chat": False}
     if res.status_code == 404:
         return None
     if res.status_code != 200:

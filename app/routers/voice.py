@@ -35,7 +35,7 @@ async def voice_status(
     key = config.voice_api_key or None
     available = await check_voice_service(config.voice_base, api_key=key)
     ready = await check_voice_ready(config.voice_base, api_key=key)
-    if ready is None or ready is False:
+    if ready is None:
         ready = {"stt": available, "tts": available, "chat": available}
     return {"available": available, "stt": ready["stt"], "tts": ready["tts"]}
 
