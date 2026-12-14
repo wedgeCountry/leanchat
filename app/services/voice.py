@@ -44,16 +44,50 @@ class VoiceUpstreamError(Exception):
         self.detail = detail
 
 
-async def check_voice_service(base_url: str, client_factory: ClientFactory | None = None) -> bool:
-    """Funktionspruefung: GET /health am Voice-Companion."""
+def _auth_headers(api_key: str | None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+async def check_voice_service(
+    base_url: str,
+    client_factory: ClientFactory | None = None,
+    api_key: str | None = None,
+) -> bool:
+    """Liveness check: GET /health on the voice companion."""
     factory = client_factory or httpx.AsyncClient
     url = base_url.rstrip("/") + "/health"
     try:
-        async with factory(timeout=HEALTH_TIMEOUT) as client:
+        async with factory(timeout=HEALTH_TIMEOUT, headers=_auth_headers(api_key)) as client:
             res = await client.get(url)
     except NETWORK_ERRORS:
         return False
     return res.status_code == 200
+
+
+async def check_voice_ready(
+    base_url: str,
+    client_factory: ClientFactory | None = None,
+    api_key: str | None = None,
+) -> dict[str, bool] | None:
+    """Readiness check: GET /ready on the voice companion.
+
+    Returns the per-component readiness ({"stt": ..., "tts": ..., "chat": ...});
+    None when the companion does not know /ready (404, older version), so the
+    caller can fall back to the liveness check. False on network errors.
+    """
+    factory = client_factory or httpx.AsyncClient
+    url = base_url.rstrip("/") + "/ready"
+    try:
+        async with factory(timeout=HEALTH_TIMEOUT, headers=_auth_headers(api_key)) as client:
+            res = await client.get(url)
+    except NETWORK_ERRORS:
+        return False
+    if res.status_code == 404:
+        return None
+    if res.status_code != 200:
+        return {"stt": False, "tts": False, "chat": False}
+    data: dict[str, bool] = res.json()
+    return {k: bool(data.get(k)) for k in ("stt", "tts", "chat")}
 
 
 async def transcribe_speech(
@@ -63,6 +97,7 @@ async def transcribe_speech(
     content_type: str,
     language: str | None = None,
     client_factory: ClientFactory | None = None,
+    api_key: str | None = None,
 ) -> dict[str, Any]:
     """POST /v1/stt: WAV-Audio -> {"text": ..., "language": ...}."""
     factory = client_factory or httpx.AsyncClient
@@ -70,7 +105,7 @@ async def transcribe_speech(
     files = {"file": (filename, audio, content_type or "application/octet-stream")}
     params = {"language": language} if language else None
     try:
-        async with factory(timeout=VOICE_TIMEOUT) as client:
+        async with factory(timeout=VOICE_TIMEOUT, headers=_auth_headers(api_key)) as client:
             res = await client.post(url, files=files, params=params)
     except NETWORK_ERRORS as e:
         raise VoiceServiceUnavailable(str(e)) from e
@@ -86,6 +121,7 @@ async def synthesize_speech(
     language: str | None = None,
     voice: str | None = None,
     client_factory: ClientFactory | None = None,
+    api_key: str | None = None,
 ) -> tuple[bytes, str]:
     """POST /v1/tts: Text -> (WAV-Bytes, Content-Type)."""
     factory = client_factory or httpx.AsyncClient
@@ -96,7 +132,7 @@ async def synthesize_speech(
     if voice:
         payload["voice"] = voice
     try:
-        async with factory(timeout=VOICE_TIMEOUT) as client:
+        async with factory(timeout=VOICE_TIMEOUT, headers=_auth_headers(api_key)) as client:
             res = await client.post(url, json=payload)
     except NETWORK_ERRORS as e:
         raise VoiceServiceUnavailable(str(e)) from e
@@ -140,6 +176,7 @@ async def stream_stt(
     client: WebSocket,
     language: str | None = None,
     connect: WsConnectFactory | None = None,
+    api_key: str | None = None,
 ) -> None:
     """Proxy for WS /v1/stt/stream: PCM16 chunks to the server, JSON events back.
 
@@ -149,7 +186,12 @@ async def stream_stt(
     """
     factory = connect or ws_connect
     try:
-        async with factory(stt_stream_uri(base_url, language), open_timeout=VOICE_WS_OPEN_TIMEOUT, close_timeout=1) as upstream:
+        async with factory(
+            stt_stream_uri(base_url, language),
+            open_timeout=VOICE_WS_OPEN_TIMEOUT,
+            close_timeout=1,
+            additional_headers=_auth_headers(api_key),
+        ) as upstream:
             pump = asyncio.create_task(_client_to_upstream(client, upstream))
             try:
                 async for message in upstream:

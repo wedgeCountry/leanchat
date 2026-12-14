@@ -13,6 +13,7 @@ from ..services.files import read_upload_capped
 from ..types import UserIdentity
 from ..services.voice import (
     VoiceServiceUnavailable,
+    check_voice_ready,
     check_voice_service,
     stream_stt,
     synthesize_speech,
@@ -27,9 +28,16 @@ async def voice_status(
     user: UserIdentity = Depends(get_current_user),
     config: AppConfig = Depends(get_config),
 ) -> dict[str, bool]:
-    """Health check of the voice companion (STT + TTS via /health)."""
-    available = await check_voice_service(config.voice_base)
-    return {"available": available, "stt": available, "tts": available}
+    """Liveness (/health) + per-component readiness (/ready) of the voice companion.
+
+    Older companions without /ready fall back to the liveness result.
+    """
+    key = config.voice_api_key or None
+    available = await check_voice_service(config.voice_base, api_key=key)
+    ready = await check_voice_ready(config.voice_base, api_key=key)
+    if ready is None or ready is False:
+        ready = {"stt": available, "tts": available, "chat": available}
+    return {"available": available, "stt": ready["stt"], "tts": ready["tts"]}
 
 
 @router.post("/stt")
@@ -47,6 +55,7 @@ async def voice_stt(
         file.filename or "audio.wav",
         file.content_type or "audio/wav",
         language,
+        api_key=config.voice_api_key or None,
     )
 
 
@@ -56,7 +65,9 @@ async def voice_tts(
     user: UserIdentity = Depends(get_current_user),
     config: AppConfig = Depends(get_config),
 ) -> Response:
-    content, content_type = await synthesize_speech(config.voice_base, req.text, req.language, req.voice)
+    content, content_type = await synthesize_speech(
+        config.voice_base, req.text, req.language, req.voice, api_key=config.voice_api_key or None
+    )
     return Response(content=content, media_type=content_type)
 
 
@@ -68,7 +79,7 @@ async def voice_stt_stream(ws: WebSocket, language: str | None = None) -> None:
     await ws.accept()
     config: AppConfig = ws.app.state.config
     try:
-        await stream_stt(config.voice_base, ws, language)
+        await stream_stt(config.voice_base, ws, language, api_key=config.voice_api_key or None)
     except VoiceServiceUnavailable:
         with contextlib.suppress(Exception):
             await ws.send_json({"type": "error", "message": "Sprachdienst nicht verf\u00fcgbar"})

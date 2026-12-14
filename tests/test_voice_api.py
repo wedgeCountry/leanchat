@@ -31,12 +31,42 @@ def _mock_voice(monkeypatch, handler):
     return seen
 
 
+def _mock_voice_health_ready(monkeypatch, ready_body=None, ready_status=200):
+    seen = {"urls": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["urls"].append(str(request.url))
+        if request.url.path == "/ready":
+            return httpx.Response(ready_status, json=ready_body if ready_body is not None else {"status": "ready", "stt": True, "tts": True, "chat": True})
+        return httpx.Response(200, json={"status": "ok"})
+
+    def factory(**kwargs):
+        kwargs.pop("timeout", None)
+        return RealAsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr("app.services.voice.httpx.AsyncClient", factory)
+    return seen
+
+
 def test_voice_status_available(client, auth_headers, monkeypatch):
-    seen = _mock_voice(monkeypatch, lambda req: httpx.Response(200, json={"status": "ok"}))
+    seen = _mock_voice_health_ready(monkeypatch)
     res = client.get("/api/voice/status", headers=auth_headers)
     assert res.status_code == 200
     assert res.json() == {"available": True, "stt": True, "tts": True}
-    assert seen["url"] == "http://127.0.0.1:8001/health"
+    assert "http://127.0.0.1:8001/health" in seen["urls"]
+    assert "http://127.0.0.1:8001/ready" in seen["urls"]
+
+
+def test_voice_status_ready_reports_components(client, auth_headers, monkeypatch):
+    _mock_voice_health_ready(monkeypatch, ready_body={"status": "ready", "stt": True, "tts": False, "chat": True})
+    res = client.get("/api/voice/status", headers=auth_headers)
+    assert res.json() == {"available": True, "stt": True, "tts": False}
+
+
+def test_voice_status_ready_404_falls_back_to_health(client, auth_headers, monkeypatch):
+    _mock_voice_health_ready(monkeypatch, ready_status=404)
+    res = client.get("/api/voice/status", headers=auth_headers)
+    assert res.json() == {"available": True, "stt": True, "tts": True}
 
 
 def test_voice_status_unavailable_on_connect_error(client, auth_headers, monkeypatch):
@@ -232,3 +262,36 @@ def test_voice_stt_stream_upstream_unavailable_sends_error(client, auth_headers,
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
     assert exc.value.code == 1011
+
+
+def test_voice_api_key_forwarded_on_http(client, auth_headers, app, monkeypatch):
+    app.state.config = app.state.config.model_copy(update={"voice_api_key": "speak-secret"})
+    captured = {}
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        kwargs.pop("timeout", None)
+        kwargs.pop("headers", None)
+        return RealAsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"text": "hi", "language": "de"})))
+
+    monkeypatch.setattr("app.services.voice.httpx.AsyncClient", factory)
+    res = client.post("/api/voice/stt", files={"file": ("a.wav", WAV_BYTES, "audio/wav")}, headers=auth_headers)
+    assert res.status_code == 200
+    assert captured["headers"] == {"Authorization": "Bearer speak-secret"}
+
+
+def test_voice_api_key_forwarded_on_ws_stream(client, auth_headers, app, monkeypatch):
+    app.state.config = app.state.config.model_copy(update={"voice_api_key": "speak-secret"})
+    captured = {}
+
+    @asynccontextmanager
+    async def factory(uri, **kwargs):
+        captured["uri"] = uri
+        captured.update(kwargs)
+        yield _FakeUpstream([json.dumps({"type": "done"})])
+
+    monkeypatch.setattr("app.services.voice.ws_connect", factory)
+    with client.websocket_connect("/api/voice/stt/stream", headers=auth_headers) as ws:
+        ws.send_text('{"type": "end"}')
+        assert ws.receive_json()["type"] == "done"
+    assert captured["additional_headers"] == {"Authorization": "Bearer speak-secret"}
