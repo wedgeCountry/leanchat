@@ -13,6 +13,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+try:
+    import speak_web.bridge  # noqa: F401
+
+    HAS_SPEAK_WEB = True
+except ImportError:
+    HAS_SPEAK_WEB = False
+
+needs_speak_web = pytest.mark.skipif(not HAS_SPEAK_WEB, reason="speak-web wheel not installed")
+
 RealAsyncClient = httpx.AsyncClient
 
 WAV_BYTES = b"RIFF" + b"\x00" * 40
@@ -75,6 +84,7 @@ class _FakeConnect:
         return False
 
 
+@needs_speak_web
 def test_status_reports_upstream_readiness(client, monkeypatch):
     _mock_upstream_http(monkeypatch, _health_ready)
     resp = client.get("/api/voice/status")
@@ -82,6 +92,7 @@ def test_status_reports_upstream_readiness(client, monkeypatch):
     assert resp.json() == {"available": True, "stt": True, "tts": True, "chat": True}
 
 
+@needs_speak_web
 def test_stt_and_tts_forwarded(client, monkeypatch):
     seen = []
 
@@ -97,6 +108,7 @@ def test_stt_and_tts_forwarded(client, monkeypatch):
     assert any(u.endswith("/v1/stt") for u in seen) and any(u.endswith("/v1/tts") for u in seen)
 
 
+@needs_speak_web
 def test_voice_test_validation(client, monkeypatch):
     _mock_upstream_http(monkeypatch, _health_ready)
     assert client.post("/api/voice/test", json={"host": "http://x", "port": ""}).status_code == 422
@@ -105,6 +117,7 @@ def test_voice_test_validation(client, monkeypatch):
     assert r.status_code == 200 and r.json()["available"] is True
 
 
+@needs_speak_web
 def test_stt_stream_relays_events(client, monkeypatch):
     _mock_upstream_http(monkeypatch, _health_ready)
     fake = _FakeConnect()
