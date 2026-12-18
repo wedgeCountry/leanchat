@@ -19,6 +19,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+speak = [
+    "speak-web",  # web bridge + JS client for the voice companion (optional; without it the app falls back to system speech)
+]
 dev = [
     "pytest>=8",
     "playwright>=1.45",

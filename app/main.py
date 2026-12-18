@@ -6,7 +6,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -17,7 +17,6 @@ from .routers import chat, log, meta, models, sessions, settings, voice, visits
 from .services.chat import MessageService
 from .services.files import UploadTooLarge
 from .services.store import AttachmentQuotaExceeded, LlmModelNotFound, MessageNotFound, SessionNotFound, SqliteUserStore
-from .services.voice import VoiceServiceUnavailable, VoiceUpstreamError
 from .visit_stack import VisitStackMiddleware, VisitStackStore
 
 STATIC_DIR = Path(str(files("app") / "static"))
@@ -80,14 +79,6 @@ def create_app(
     async def _on_upload_too_large(request: Request, exc: UploadTooLarge) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=413)
 
-    @app.exception_handler(VoiceServiceUnavailable)
-    async def _on_voice_unavailable(request: Request, exc: VoiceServiceUnavailable) -> JSONResponse:
-        return JSONResponse({"detail": "Sprachdienst nicht verfügbar"}, status_code=503)
-
-    @app.exception_handler(VoiceUpstreamError)
-    async def _on_voice_upstream_error(request: Request, exc: VoiceUpstreamError) -> JSONResponse:
-        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
-
     @app.middleware("http")
     async def limit_request_size(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         if request.url.path.startswith("/api/"):
@@ -147,6 +138,14 @@ def create_app(
         # refresh ({"detail":"Not Found"}), not 404 — the client falls back to the
         # stored active session.
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/vendor/speak-web/{name}", include_in_schema=False)
+    async def speak_web_asset(name: str) -> Response:
+        try:
+            data = files("speak_web.webclient").joinpath(name).read_bytes()
+        except (ModuleNotFoundError, FileNotFoundError):
+            raise HTTPException(status_code=404)
+        return Response(content=data, media_type="text/javascript")
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
