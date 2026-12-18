@@ -12,13 +12,15 @@ If the wheel is not installed, only ``GET /api/voice/status`` reports
 """
 from __future__ import annotations
 
+from typing import cast
+
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 
 from ..config import AppConfig
 from ..deps import get_config, get_current_user, get_current_user_ws
 
 try:
-    from speak_web.bridge import create_bridge_router  # type: ignore[import-not-found]
+    from speak_web.bridge import create_bridge_router
 except ImportError:  # speak-web wheel not installed -> system speech only
     create_bridge_router = None
 
@@ -27,7 +29,7 @@ router = APIRouter(prefix="/api/voice", tags=["voice"])
 
 def _config_of(scope: Request | WebSocket) -> AppConfig:
     if isinstance(scope, WebSocket):
-        return scope.app.state.config
+        return cast(AppConfig, scope.app.state.config)
     return get_config(scope)
 
 

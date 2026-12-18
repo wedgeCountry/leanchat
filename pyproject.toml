@@ -48,6 +48,10 @@ files = ["app", "scripts", "main.py"]
 python_version = "3.11"
 strict = true
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = "speak_web.*"
+ignore_missing_imports = true  # optional dependency (extra "speak")
 pretty = true
 
 [tool.pytest.ini_options]

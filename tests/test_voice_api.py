@@ -143,7 +143,7 @@ def test_wheel_absent_falls_back_to_unavailable_status(monkeypatch):
     monkeypatch.setitem(sys.modules, "speak_web.bridge", None)
     try:
         importlib.reload(voice_module)
-        assert voice_module.create_bridge_router is None
+        assert getattr(voice_module, "create_bridge_router", "missing") is None
         app = FastAPI()
         app.include_router(voice_module.router)
         resp = TestClient(app).get("/api/voice/status")
