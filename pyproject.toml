@@ -19,6 +19,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+speak = [
+    "speak-web",  # web bridge + JS client for the voice companion (optional; without it the app falls back to system speech)
+]
 dev = [
     "pytest>=8",
     "playwright>=1.45",
@@ -45,6 +48,10 @@ files = ["app", "scripts", "main.py"]
 python_version = "3.11"
 strict = true
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = "speak_web.*"
+ignore_missing_imports = true  # optional dependency (extra "speak")
 pretty = true
 
 [tool.pytest.ini_options]
